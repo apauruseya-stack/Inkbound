@@ -1,101 +1,132 @@
-# Inkbound
-
-Novels only. Local only. Yours.
-
-Read novels from your own sources. No account. No cloud. Your library, history and progress stay on your device.
-
-[![Latest release](https://img.shields.io/github/v/release/apauruseya7866er/Inkbound?display_name=tag&style=for-the-badge&color=FF4D57)](https://github.com/apauruseya7866er/Inkbound/releases/latest)
-
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-FF4D57?style=for-the-badge)](LICENSE)
-
-### [Download the latest APK](https://github.com/apauruseya7866er/Inkbound/releases/latest)
-
-Android 7.0 (API 24)+ · 75.5 MB · arm64-v8a / armeabi-v7a
-
----
-
 <div align="center">
 
-## Home
+<img src="assets/icon/app_icon.png" width="120" alt="Inkbound logo" />
 
-Your novel shelf — every installed source appears here, with pull-down to refresh. Tap any cover to open it.
+# Inkbound
 
-<img src="docs/screenshots/home.png" width="320" alt="Home page with chapter covers and continue-reading list" />
+**A modern, local-first reader for novels, light novels, and comics on Android.**  
+Novels & comics. Read & listen offline. Local only. Yours.
 
----
+Read and listen from your own sources with zero tracking. No account. No cloud. Your library, bookmarks, history, and reading progress stay safely on your device.
 
-## Audiobook player
+<br/>
 
-One page for everything: cover art, waveform-style progress ring, transcript, and transport controls. Tap the cover to toggle the chapter number; tap any sentence to jump to it.
+[![Latest release](https://img.shields.io/github/v/release/apauruseya-stack/Inkbound?display_name=tag&style=for-the-badge&color=FF4D57)](https://github.com/apauruseya-stack/Inkbound/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-FF4D57?style=for-the-badge)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 
-<img src="docs/screenshots/player.png" width="320" alt="Audiobook player: cover, waveform reader, transcript line by line" />
+### [⬇️ Download the latest APK (v4.2.4)](https://github.com/apauruseya-stack/Inkbound/releases/latest)
+
+Android **7.0 (API 24)+** · **75.5 MB** · **arm64-v8a / armeabi-v7a**
 
 </div>
 
+---
+
+## 📱 App Showcase
+
+<p align="center">
+  <img src=".github/screenshots/home.png" width="31%" alt="Home: Continue reading shelf and installed novel & comic sources" />
+  <img src=".github/screenshots/search.png" width="31%" alt="Search: Multi-source search across novels, webtoons, and comics" />
+  <img src=".github/screenshots/detail.png" width="31%" alt="Detail: Synopsis, genres, chapter list, and audio player action" />
+</p>
+<p align="center">
+  <em><strong>Home Shelf</strong> · <strong>Multi-Source Search</strong> · <strong>Detail &amp; Chapters</strong></em>
+</p>
+
+<p align="center">
+  <img src=".github/screenshots/reader.png" width="31%" alt="Reader: Clean typography, editorial themes, and dimmed read lines" />
+  <img src=".github/screenshots/audiobook-player.png" width="31%" alt="Audiobook Player: Waveform progress ring, cover art, and transport controls" />
+  <img src=".github/screenshots/lyrics-player.png" width="31%" alt="Transcript: Per-sentence synchronized read-along narration" />
+</p>
+<p align="center">
+  <em><strong>Distraction-Free Reader</strong> · <strong>Audiobook Player</strong> · <strong>Read-Along Transcript</strong></em>
+</p>
+
+<p align="center">
+  <img src=".github/screenshots/my-list.png" width="31%" alt="My List: Custom reading collections, bookmarks, and offline downloads" />
+</p>
+<p align="center">
+  <em><strong>My List &amp; Library Collections</strong></em>
+</p>
+
+---
+
 ## ✨ Highlights
 
-- **Read aloud with per-sentence highlighting** — the voice highlights each sentence as it speaks, and tapping any sentence jumps straight to it
-- **Go at your own speed** — voice, speed, and pitch controls, plus a sleep timer that pauses without losing your place
-- **Novel-only reader** — built for long-form text, with pagination, font control, and themes that adapt to light or dark mode
-- **Read-aloud that works offline** — narration runs locally on your device, no account required
+- **Novels & Comics in One App** — Seamlessly read web novels, light novels, and comics / manhwa webtoon strips. Choose continuous vertical scrolling or paged view with full zoom and fit controls.
+- **Read Aloud with Per-Sentence Highlighting** — Integrated local TTS highlights each sentence as it speaks. Tap any sentence to jump the voice right to it.
+- **Audiobook Player & Live Transcript** — Enjoy an audiobook-grade playback interface with a segmented circular progress ring, cover art, chapter hopping, and a synchronized transcript / lyrics view.
+- **Bedtime Autoplay Check** — Netflix-style "Are you still reading?" safety pause during late hours (12:30 AM – 7:00 AM) so audiobooks don't play through the night if you fall asleep.
+- **Editorial Typography & Dimmed Read Lines** — 4 bespoke editorial reading themes (Apple-Inspired Premium, Bold Editorial Serif, Luxury Cinematic, and Unique Fusion) with gentle dimming for previously read sentences to guide your eyes effortlessly.
+- **Smart Text Cleanup** — Built-in regex and literal cleaning strips ads, donation pitches, Patreon/Discord plugs, and translation footnotes from both the visual page and spoken narration. Long-press any sentence to hide it globally.
+- **Local-First & Offline** — No accounts, no telemetry, and no external servers. Download chapters and comic pages for seamless offline reading anywhere.
 
-## 🎧 How narration works
+---
 
-Everything the reader shows and speaks comes from one segmented version of the chapter text — so the words you hear and the words you see always match.
+## 🎧 How Narration Works
 
-1. **Sentence segmentation** — chapters are split into sentences by punctuation, so each sentence gets its own highlight block
-2. **Sentence alignment** — each sentence is mapped to its position in the rendered text, so the highlight lands on exactly the right words
-3. **Narration** — Android's text-to-speech engine reads each sentence, with voice, speed, and pitch controls you choose
-4. **Follow along** — the page scrolls to keep the current sentence centered, and tapping any sentence jumps the voice to it
+Everything the reader displays and speaks stems from a single segmented text model — keeping the voice and visual highlight perfectly in sync.
 
-## 🧹 Text cleanup
+1. **Sentence Segmentation** — Chapters are segmented into clean sentences, ensuring highlights and speech cues are natural and legible.
+2. **Synchronized Alignment** — Each sentence maps to its exact text offset, centering the current line smoothly as audio progresses.
+3. **Natural Engine Control** — Customize voice engine, language, pitch, speech rate, and speech gaps to match your listening preference.
+4. **Interactive Read-Along** — Follow along in the dedicated transcript view; tap any line to redirect the narrator instantly.
 
-Real sources ship with junk. Inkbound strips it out so the reader never reads it aloud:
+---
 
-- **Built-in rules** remove donation pitches, sleep-timer ads, and "read more" links — not just from the page, but from narration too
-- **Long-press to hide** any sentence — the rule is global, so a repeated footer disappears from every chapter
-- **Custom rules** — add your own patterns; they're matched literally (not regex), so punctuation is safe
+## 📖 Comic & Manga Reader
+
+- **Webtoon & Strip Mode** — Optimized vertical scrolling with seamless strip joins for manhwa and webcomics.
+- **Paged Mode** — Traditional left-to-right or right-to-left comic page flipping.
+- **High-Performance Image Caching** — Fast multi-threaded decoding and disk caching for smooth, stutter-free reading.
+
+---
+
+## 🧹 Text Cleanup & Narration Filtering
+
+Real-world web chapters and novel sources often bundle promotional noise. Inkbound strips them before you see or hear them:
+
+- **Built-in Filters** — Automatically detect and excise Patreon URLs, Discord links, sponsor requests, and translator watermarks.
+- **Speech-Safe Cleaning** — Strips ASCII dividers, decorative asterisks, and punctuation chains so the TTS voice never stumbles over symbol spam.
+- **User Custom Rules** — Add custom exact phrases or patterns to strip unwanted text across any chapter.
 
 ---
 
 ## 📦 Install
 
-1. Download the APK from the [releases page](https://github.com/apauruseya7866er/Inkbound/releases/latest)
-2. Open it on your phone and allow install from your browser if Android asks
-3. On first launch, the app seeds a source index so you have a catalogue immediately
+1. Download the APK from the [Releases page](https://github.com/apauruseya-stack/Inkbound/releases/latest).
+2. Open it on your phone and approve installation from your browser or file manager if prompted.
+3. On first launch, the app seeds its source index so you have a rich catalog of novel and comic sources immediately.
 
-**Verify the download (optional).** Releases are signed. The signing certificate's SHA-256 fingerprint is:
+**Verify the download (optional).** Releases are signed. The signing certificate SHA-256 fingerprint is:
 
 ```
 831ef2fefd7021f36f1be3e2d767aa0dcb960c1b9519346bc04413c3e564c0c8
 ```
 
-> **Signing note.** If you install a release build and later build from source without `android/local.properties` containing `includeEmulatorAbis=true`, Android treats the builds as different signatures and won't let you upgrade — uninstall first.
-
 ---
 
-## 🛠 Build from source
+## 🛠 Build from Source
 
-You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart 3.x) and an Android toolchain.
+You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart 3.x) and the Android SDK toolchain.
 
 ```bash
-git clone https://github.com/apauruseya7866er/Inkbound.git
+git clone https://github.com/apauruseya-stack/Inkbound.git
 cd Inkbound
 flutter pub get
-flutter run                  # debug build on a connected device
-flutter build apk --release  # build/app/outputs/flutter-apk/app-release.apk
+flutter run                  # Run debug build on a connected device
+flutter build apk --release  # Output at build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Release signing uses `android/key.properties`, which is not in the repository — see `android/key.properties.example` for the format.
-
-**Stack:** Flutter and Dart, [Hive](https://pub.dev/packages/hive) for local storage, Kotlin `MethodChannel`s for the TTS engine, and the JavaScript engine for novel sources.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for CI, tests, and how to open a pull request.
+**Tech Stack:**
+- **Framework:** Flutter & Dart
+- **Storage:** [Hive](https://pub.dev/packages/hive) for local-first persistence
+- **Narration:** Native Android Kotlin `MethodChannel` TTS engine with foreground audio service
+- **Sources:** JavaScript & Mihon extension compatibility runtime
 
 ---
 
 ## 📜 License
 
 [GNU GPL-3.0](LICENSE). Copyright © 2026 Inkbound contributors.
-
-</div>
