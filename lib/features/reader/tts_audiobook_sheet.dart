@@ -165,6 +165,28 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
   /// who is part-way through a chapter and wants to know how far in they are
   /// without opening the chapter sheet.
   bool _showChapterNumber = false;
+  bool _controlsVisible = true;
+  int _lastTranscriptTapTime = 0;
+  Offset _lastTranscriptTapPos = Offset.zero;
+
+  void _toggleControls() {
+    setState(() {
+      _controlsVisible = !_controlsVisible;
+    });
+  }
+
+  void _handleTranscriptPointerDown(PointerDownEvent e) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final diff = now - _lastTranscriptTapTime;
+    final dist = (e.position - _lastTranscriptTapPos).distance;
+    if (diff > 40 && diff < 380 && dist < 30) {
+      _lastTranscriptTapTime = 0;
+      _toggleControls();
+    } else {
+      _lastTranscriptTapTime = now;
+      _lastTranscriptTapPos = e.position;
+    }
+  }
 
   int get _activeChapter =>
       widget.currentChapterProvider?.call() ?? widget.currentChapter;
@@ -223,115 +245,142 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
               _BlurredBackdrop(cover: widget.cover),
               SafeArea(
                 child: Column(
-                    children: [
-                      _Header(
-                        onClose: () => Navigator.of(context).pop(),
-                        chapterLabel: _chapterLabel(_activeChapter),
-                        chapterTitle: widget.chapterTitle(),
-                        bookTitle: widget.bookTitle,
-                        onOpenChapters:
-                            widget.onSelectChapter == null ? null : _openChapters,
-                      ),
-                      Expanded(
-                          child: Column(
-                            children: [
-                              _SentenceRing(
-                                  total: total,
-                                  index: _scrub ?? _current,
-                                  scrubbing: _scrub != null,
-                                  playing: state.isSpeaking,
-                                  cover: widget.cover,
-                                  chapterNumber: _chapterLabel(
-                                    _activeChapter,
-                                  ),
-                                  showChapterNumber: _showChapterNumber,
-                                  onCoverTap: () => setState(
-                                    () => _showChapterNumber =
-                                        !_showChapterNumber,
-                                  ),
-                                  onCoverLongPress:
-                                      widget.onOpenVoiceSettings,
-                                  onScrubStart: (i) => setState(() => _scrub = i),
-                                  onScrubUpdate: (i) {
-                                    if (_scrub == i) return;
-                                    setState(() => _scrub = i);
-                                    HapticFeedback.selectionClick();
-                                  },
-                                  onScrubEnd: (i) {
-                                  setState(() => _scrub = null);
-                                  if (i != state.currentIndex) {
-                                    widget.cubit.seek(i);
-                                  }
-                                },
-                                // A cancelled scrub is not one the reader
-                                // chose - the cover's tap won the arena - so
-                                // this puts the ring back and seeks nothing.
-                                onScrubCancel: () => setState(() => _scrub = null),
-                                ),
-                                const SizedBox(height: 12),
-                                _Counter(
-                                  index: _scrub ?? _current,
-                                  total: total,
-                                  sentences: state.sentences,
-                                  rate: state.rate,
-                                  scrubbing: _scrub != null,
-                                  sleepMinutes: state.sleepTimerMinutes,
-                                ),
-                                if (state.stillReadingPrompt) ...[
-                                  const SizedBox(height: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accent.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(color: AppColors.accent, width: 1.2),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.bedtime, size: 16, color: AppColors.accent),
-                                        const SizedBox(width: 8),
-                                        const Text(
-                                          'Still reading?',
-                                          style: TextStyle(
-                                            color: AppColors.textPrimary,
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        TextButton(
-                                          style: TextButton.styleFrom(
-                                            backgroundColor: AppColors.accent,
-                                            foregroundColor: Colors.black,
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                            minimumSize: Size.zero,
-                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                          ),
-                                          onPressed: widget.cubit.confirmStillReading,
-                                          child: const Text('Yes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 12),
-                                // Expanded, not Flexible: this Column is bounded
-                                // by the sheet, so the transcript can claim
-                                // every pixel the ring and the bar leave it -
-                                // the old lyrics page had the whole lower half
-                                // of the screen and read accordingly.
-                                Expanded(
-                                  child: _Transcript(
-                                    sentences: state.sentences,
-                                    current: _current,
-                                    onPick: (i) => widget.cubit.seek(i),
-                                  ),
-                                ),
-                            ],
+                  children: [
+                    // Top bar with close button and double-tap gesture hint
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            key: const ValueKey('audiobook-sheet-close'),
+                            tooltip: 'Close player',
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
+                            color: AppColors.textPrimary,
                           ),
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                _controlsVisible
+                                    ? 'Double-tap to hide controls'
+                                    : 'Double-tap to show controls',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.32),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 48),
+                        ],
                       ),
+                    ),
+
+                    // COMPACT HEADER DECK:
+                    // Left: Title Box with perimeter progress bar (key: audiobook-ring)
+                    // Right: Cover Slot with click-to-flip (key: audiobook-cover)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _TitleProgressBox(
+                              key: const ValueKey('audiobook-ring'),
+                              chapterTitle: widget.chapterTitle(),
+                              bookTitle: widget.bookTitle,
+                              index: _scrub ?? _current,
+                              total: total,
+                              scrubbing: _scrub != null,
+                              rate: state.rate,
+                              sleepMinutes: state.sleepTimerMinutes,
+                              sentences: state.sentences,
+                              onOpenChapters: widget.onSelectChapter == null ? null : _openChapters,
+                              onDoubleTap: _toggleControls,
+                              onScrubStart: (i) => setState(() => _scrub = i),
+                              onScrubUpdate: (i) {
+                                if (_scrub == i) return;
+                                setState(() => _scrub = i);
+                                HapticFeedback.selectionClick();
+                              },
+                              onScrubEnd: (i) {
+                                setState(() => _scrub = null);
+                                if (i != state.currentIndex) {
+                                  widget.cubit.seek(i);
+                                }
+                              },
+                              onScrubCancel: () => setState(() => _scrub = null),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          _CoverSlot(
+                            cover: widget.cover,
+                            chapterNumber: _chapterLabel(_activeChapter),
+                            showChapterNumber: _showChapterNumber,
+                            onTap: () => setState(() => _showChapterNumber = !_showChapterNumber),
+                            onLongPress: widget.onOpenVoiceSettings,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (state.stillReadingPrompt) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        margin: const EdgeInsets.only(bottom: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.accent, width: 1.2),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bedtime, size: 16, color: AppColors.accent),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Still reading?',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: AppColors.accent,
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              onPressed: widget.cubit.confirmStillReading,
+                              child: const Text('Yes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // Reading transcript (double-tap on empty space toggles player controls!)
+                    Expanded(
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: _handleTranscriptPointerDown,
+                        child: _Transcript(
+                          sentences: state.sentences,
+                          current: _current,
+                          onPick: (i) => widget.cubit.seek(i),
+                        ),
+                      ),
+                    ),
+
+                    // Bottom controls with auto-hide / peek indicator
+                    if (_controlsVisible) ...[
                       _PlayerBar(
                         canPreviousChapter: widget.canPreviousChapter(),
                         canNextChapter: widget.canNextChapter(),
@@ -352,9 +401,6 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                         onRate: () => widget.cubit.setRate(
                           TtsSpeed.next(state.rate),
                         ),
-                        // Long-press rather than a seventh button: the bar is
-                        // already seven across on a narrow phone, and the sleep
-                        // timer is something a reader sets once and forgets.
                         onSleep: () => widget.cubit.setSleepTimer(
                           _nextSleep(state.sleepTimerMinutes),
                         ),
@@ -363,8 +409,39 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                             : _openChapters,
                       ),
                       const SizedBox(height: 8),
+                    ] else ...[
+                      GestureDetector(
+                        key: const ValueKey('audiobook-controls-peek'),
+                        onTap: _toggleControls,
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 8, top: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface2.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.keyboard_arrow_up_rounded, size: 16, color: AppColors.textSecondary),
+                              SizedBox(width: 4),
+                              Text(
+                                'Controls',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
+                  ],
+                ),
               ),
             ],
           );
@@ -391,239 +468,60 @@ int _nextSleep(int current) {
   return _kSleepCycle[(at + 1) % _kSleepCycle.length];
 }
 
-/// Close on the left, and the chapter itself as the way into the chapter list.
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.onClose,
-    required this.chapterLabel,
-    required this.chapterTitle,
-    required this.bookTitle,
-    this.onOpenChapters,
+class _BoxProgressBorderPainter extends CustomPainter {
+  const _BoxProgressBorderPainter({
+    required this.progress,
+    required this.accentColor,
+    required this.radius,
   });
 
-  final VoidCallback onClose;
-  final String chapterLabel;
-  final String chapterTitle;
-  final String bookTitle;
-  final VoidCallback? onOpenChapters;
+  final double progress;
+  final Color accentColor;
+  final double radius;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
-      child: Row(
-        children: [
-          IconButton(
-            key: const ValueKey('audiobook-sheet-close'),
-            tooltip: 'Close player',
-            onPressed: onClose,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
-            color: AppColors.textPrimary,
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: onOpenChapters == null
-                ? _titles()
-                : InkWell(
-                    key: const ValueKey('audiobook-open-chapters'),
-                    onTap: onOpenChapters,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 6,
-                        horizontal: 4,
-                      ),
-                      child: _titles(),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(1, 1, size.width - 2, size.height - 2);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
 
-Widget _titles() => Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            // The chapter's own text, once. Many sources already number it
-            // ("CH.1: Nightmare Begins"), so printing the number beside it
-            // reads the chapter twice - and where the source numbers it
-            // differently from the app's own index, the two disagree on screen.
-            chapterTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            bookTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-        ],
-      );
-}
+    // Subtle background perimeter border
+    final bgPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..color = Colors.white.withValues(alpha: 0.08);
+    canvas.drawRRect(rrect, bgPaint);
 
-/// One arc per sentence, arranged into a ring, with the cover in the middle.
-///
-/// The ring is the seek control, so it doubles as a map of the chapter: every
-/// sentence the chapter has is an arc, the ones already read are lit, the one
-/// being spoken is thick and accented, and the rest are barely there. Dragging
-/// anywhere on it scrubs by angle.
-class _SentenceRing extends StatelessWidget {
-  const _SentenceRing({
-    required this.total,
-    required this.index,
-    required this.scrubbing,
-    required this.playing,
-required this.cover,
-    required this.chapterNumber,
-    required this.showChapterNumber,
-    required this.onCoverTap,
-    required this.onCoverLongPress,
-    required this.onScrubStart,
-    required this.onScrubUpdate,
-    required this.onScrubEnd,
-    required this.onScrubCancel,
-  });
+    if (progress <= 0) return;
 
-  final int total;
-  final int index;
-  final bool scrubbing;
-  final bool playing;
-  final String? cover;
+    // Glowing progress stroke along the RRect path
+    final glowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round
+      ..color = accentColor.withValues(alpha: 0.35);
 
-  /// Shown in place of the artwork while [showChapterNumber] is set.
-  final String chapterNumber;
-  final bool showChapterNumber;
+    final fillPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..color = accentColor;
 
-  final VoidCallback onCoverTap;
-  final VoidCallback? onCoverLongPress;
-  final ValueChanged<int> onScrubStart;
-  final ValueChanged<int> onScrubUpdate;
-  final ValueChanged<int> onScrubEnd;
-
-  /// A scrub that lost the gesture arena. Puts the ring back without seeking,
-  /// because a cancelled scrub is not one the reader asked for.
-  final VoidCallback onScrubCancel;
-
-  static const double _stroke = 6;
-  static const double _currentStroke = 9;
-  static const double _dimOpacity = 0.2;
-
-  /// The sentence whose arc the touch is inside, by angle from twelve o'clock.
-  ///
-  /// Clamped rather than wrapped at the ends: dragging past the start parks on
-  /// the first sentence rather than jumping to the last, which is what an
-  /// unbounded angle would do and reads as the ring being broken.
-  int _indexAt(Offset local, Size size) {
-    if (total <= 1) return 0;
-    final centre = Offset(size.width / 2, size.height / 2);
-    var angle = math.atan2(local.dy - centre.dy, local.dx - centre.dx) +
-        math.pi / 2;
-    if (angle < 0) angle += 2 * math.pi;
-    return (angle / (2 * math.pi) * total).floor().clamp(0, total - 1);
-  }
-
-  /// True when [local] is on the cover rather than on the ring.
-  ///
-  /// `onPanDown` fires on pointer-DOWN, before the gesture arena resolves, so
-  /// the pan recogniser sees every tap inside the ring - including one aimed at
-  /// the cover in the middle of it. It then loses the arena to the cover's
-  /// InkWell, and the cancel committed whatever angle the tap pointed at, which
-  /// is somewhere around a quarter of the way round the chapter. That is why
-  /// tapping the cover moved the reading on: a scrub that started by accident
-  /// and was committed by the cancel.
-  ///
-  /// Measured against the same 0.826 width factor the cover disc is built with.
-  /// Almost no slack, because the band of ring left outside the cover is only
-  /// about a ninth of the box - a 140px ring leaves twelve pixels of it, and
-  /// a few pixels of slack here swallows half the scrub area.
-  bool _isOnCover(Offset local, Size size) {
-    final centre = Offset(size.width / 2, size.height / 2);
-    final coverRadius = size.shortestSide * 0.413 + 1;
-    return (local - centre).distance <= coverRadius;
+    final path = Path()..addRRect(rrect);
+    for (final metric in path.computeMetrics()) {
+      final extract = metric.extractPath(0.0, metric.length * progress.clamp(0.0, 1.0));
+      canvas.drawPath(extract, glowPaint);
+      canvas.drawPath(extract, fillPaint);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final fraction = MediaQuery.sizeOf(context).height;
-    final side = math.max(140.0, math.min(240.0, fraction * 0.23));
-    return Center(
-      child: SizedBox(
-        key: const ValueKey('audiobook-ring'),
-        width: side,
-        height: side,
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final size = Size(c.maxWidth, c.maxHeight);
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              // Both ignored on the cover, so tapping it only swaps the artwork for the
-              // chapter number and never starts a scrub.
-              onPanDown: (d) {
-                if (_isOnCover(d.localPosition, size)) return;
-                onScrubStart(_indexAt(d.localPosition, size));
-              },
-              onPanUpdate: (d) {
-                if (_isOnCover(d.localPosition, size)) return;
-                onScrubUpdate(_indexAt(d.localPosition, size));
-              },
-              // Only ever reached when this pan WON the arena - a loser is sent
-              // to onPanCancel instead - so committing here commits something the
-              // reader actually chose.
-              onPanEnd: (_) => onScrubEnd(index),
-              // Cancelled, not committed. A cancel means this gesture lost -
-              // to the cover's tap, most often - so whatever angle it had
-              // reached is not something the reader chose. Seeking here is what
-              // made tapping the cover move the reading on.
-              onPanCancel: onScrubCancel,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _RingPainter(
-                        total: total,
-                        index: index,
-                        scrubbing: scrubbing,
-                        // Only the live sentence breathes. While scrubbing, a
-                        // pulsing arc moves to a target the reader has not
-                        // committed to, which draws the eye to the wrong place.
-                        pulse: playing && !scrubbing,
-                      ),
-                    ),
-                  ),
-_CoverDisc(
-                    cover: cover,
-                    chapterNumber: chapterNumber,
-                    showChapterNumber: showChapterNumber,
-                    onTap: onCoverTap,
-                    onLongPress: onCoverLongPress,
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+  bool shouldRepaint(covariant _BoxProgressBorderPainter old) =>
+      old.progress != progress || old.accentColor != accentColor || old.radius != radius;
 }
 
-class _CoverDisc extends StatelessWidget {
-  const _CoverDisc({
+class _CoverSlot extends StatelessWidget {
+  const _CoverSlot({
+    super.key,
     required this.cover,
     required this.chapterNumber,
     required this.showChapterNumber,
@@ -640,49 +538,83 @@ class _CoverDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasCover = cover != null && cover!.isNotEmpty;
-    return FractionallySizedBox(
-      widthFactor: 0.826,
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: Material(
-          color: AppColors.surface2,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const ValueKey('audiobook-cover'),
-            onTap: onTap,
-            onLongPress: onLongPress,
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: Material(
+        color: AppColors.surface2,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('audiobook-cover'),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            transitionBuilder: (child, anim) =>
+                FadeTransition(opacity: anim, child: ScaleTransition(scale: anim, child: child)),
             child: showChapterNumber
-                // Sized to fit either side of the disc, so a three-digit
-                // chapter number is not clipped by the circle.
-                ? FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Text(
-                        chapterNumber,
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 56,
-                          fontWeight: FontWeight.w600,
+                ? Container(
+                    key: const ValueKey('cover-ch-num'),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface2,
+                      border: Border.all(color: AppColors.accent, width: 1.8),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(4),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'CH',
+                          style: TextStyle(
+                            color: AppColors.accent,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                          ),
                         ),
-                      ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            chapterNumber,
+                            style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   )
-                : hasCover
-                ? CachedNetworkImage(
-                    imageUrl: cover!,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, _, _) => const Icon(
-                      Icons.menu_book_rounded,
-                      size: 64,
-                      color: AppColors.textTertiary,
+                : Container(
+                    key: const ValueKey('cover-art-box'),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white12, width: 1.5),
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                  )
-                : const Icon(
-                    Icons.menu_book_rounded,
-                    size: 64,
-                    color: AppColors.textTertiary,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: hasCover
+                          ? CachedNetworkImage(
+                              imageUrl: cover!,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, _, _) => const Icon(
+                                Icons.menu_book_rounded,
+                                size: 30,
+                                color: AppColors.textTertiary,
+                              ),
+                            )
+                          : const Center(
+                              child: Icon(
+                                Icons.menu_book_rounded,
+                                size: 30,
+                                color: AppColors.textTertiary,
+                              ),
+                            ),
+                    ),
                   ),
           ),
         ),
@@ -691,157 +623,40 @@ class _CoverDisc extends StatelessWidget {
   }
 }
 
-class _RingPainter extends CustomPainter {
-  _RingPainter({
-    required this.total,
+class _TitleProgressBox extends StatelessWidget {
+  const _TitleProgressBox({
+    super.key,
+    required this.chapterTitle,
+    required this.bookTitle,
     required this.index,
+    required this.total,
     required this.scrubbing,
-    required this.pulse,
-  });
-
-  final int total;
-  final int index;
-  final bool scrubbing;
-  final bool pulse;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (total <= 0) return;
-    final centre = size.center(Offset.zero);
-    final radius = (size.shortestSide / 2) -
-        (index == 0 ? _SentenceRing._currentStroke : _SentenceRing._stroke) / 2;
-    const sweep = 2 * math.pi;
-    final currentAlpha = pulse ? 0.5 : 1.0;
-
-    if (total > 120) {
-      // High-density chapters: draw a smooth continuous track rather than
-      // hundreds of overlapping micro-arcs that choke rendering.
-      final bgPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = _SentenceRing._stroke
-        ..color = AppColors.textPrimary.withValues(alpha: _SentenceRing._dimOpacity);
-      canvas.drawCircle(centre, radius, bgPaint);
-
-      // Read progress arc
-      if (index > 0) {
-        final progressSweep = (index / total) * sweep;
-        final progressPaint = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = _SentenceRing._stroke
-          ..color = AppColors.textPrimary.withValues(alpha: 0.85);
-        canvas.drawArc(
-          Rect.fromCircle(center: centre, radius: radius),
-          -math.pi / 2,
-          progressSweep,
-          false,
-          progressPaint,
-        );
-      }
-
-      // Active sentence arc
-      final slot = sweep / total;
-      final activeArc = math.max(slot, 0.04);
-      final activePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = _SentenceRing._currentStroke
-        ..color = AppColors.accent.withValues(alpha: currentAlpha);
-      canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: radius),
-        -math.pi / 2 + (index / total) * sweep,
-        activeArc,
-        false,
-        activePaint,
-      );
-
-      final a = -math.pi / 2 + ((index + 0.5) / total) * sweep;
-      final thumb = centre + Offset(math.cos(a) * radius, math.sin(a) * radius);
-      canvas.drawCircle(thumb, 7, Paint()..color = AppColors.textPrimary);
-      canvas.drawCircle(
-        thumb,
-        7,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = AppColors.accent,
-      );
-      return;
-    }
-
-    // A gap of 30% of each slot, so the ring reads as separate arcs rather than
-    // as one thick circle with a highlight on it.
-    final slot = sweep / total;
-    final arc = slot * 0.7;
-    for (var i = 0; i < total; i++) {
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = i == index ? _SentenceRing._currentStroke : _SentenceRing._stroke;
-      if (i == index) {
-        paint.color = AppColors.accent.withValues(alpha: currentAlpha);
-      } else {
-        paint.color = AppColors.textPrimary.withValues(
-          alpha: i < index ? 0.85 : _SentenceRing._dimOpacity,
-        );
-      }
-      canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: radius),
-        -math.pi / 2 + i * slot,
-        arc,
-        false,
-        paint,
-      );
-    }
-
-    // The thumb sits on the boundary just after the current arc, so it reads
-    // as a position on the ring rather than as one more arc.
-    final a = -math.pi / 2 + (index + 0.5) * slot;
-    final thumb = centre +
-        Offset(math.cos(a) * radius, math.sin(a) * radius);
-    canvas.drawCircle(
-      thumb,
-      7,
-      Paint()..color = AppColors.textPrimary,
-    );
-    canvas.drawCircle(
-      thumb,
-      7,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = AppColors.accent,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.total != total ||
-      old.index != index ||
-      old.scrubbing != scrubbing ||
-      old.pulse != pulse;
-}
-
-/// "Sentence 27 of 90", plus how long the rest of the chapter should take.
-class _Counter extends StatelessWidget {
-  const _Counter({
-    required this.index,
-    required this.total,
     required this.rate,
-    required this.scrubbing,
+    required this.sleepMinutes,
     required this.sentences,
-    this.sleepMinutes = 0,
+    this.onOpenChapters,
+    required this.onDoubleTap,
+    required this.onScrubStart,
+    required this.onScrubUpdate,
+    required this.onScrubEnd,
+    required this.onScrubCancel,
   });
 
+  final String chapterTitle;
+  final String bookTitle;
   final int index;
   final int total;
-  final double rate;
   final bool scrubbing;
-  final List<TtsSentenceView> sentences;
+  final double rate;
   final int sleepMinutes;
+  final List<TtsSentenceView> sentences;
+  final VoidCallback? onOpenChapters;
+  final VoidCallback onDoubleTap;
+  final ValueChanged<int> onScrubStart;
+  final ValueChanged<int> onScrubUpdate;
+  final ValueChanged<int> onScrubEnd;
+  final VoidCallback onScrubCancel;
 
-  /// Words left to read, and the minutes that is at the current speed.
   String? get _remaining {
     if (sentences.isEmpty) return null;
     var words = 0;
@@ -853,73 +668,185 @@ class _Counter extends StatelessWidget {
     return '~${minutes.round()} min left';
   }
 
+  int _indexAt(Offset local, Size size) {
+    if (total <= 1) return 0;
+    final fraction = (local.dx / size.width).clamp(0.0, 1.0);
+    return (fraction * total).floor().clamp(0, total - 1);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final progress = total <= 0 ? 0.0 : ((index + 1) / total).clamp(0.0, 1.0);
+    final percent = (progress * 100).round();
     final remaining = _remaining;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            scrubbing ? 'Jump to' : 'Sentence',
-            style: TextStyle(
-              color: scrubbing ? AppColors.accent : AppColors.textSecondary,
-              fontSize: 12,
-            ),
-          ),
-          Text(
-            ' ${index + 1}',
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Text(
-            ' / $total',
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-            ),
-          ),
-          if (sleepMinutes != 0) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                sleepMinutes == -1 ? '⏳ End of chap' : '⏳ ${sleepMinutes}m',
-                style: TextStyle(
-                  color: AppColors.accent,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, 72);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTap: onDoubleTap,
+          onPanDown: (d) => onScrubStart(_indexAt(d.localPosition, size)),
+          onPanUpdate: (d) => onScrubUpdate(_indexAt(d.localPosition, size)),
+          onPanEnd: (_) => onScrubEnd(index),
+          onPanCancel: onScrubCancel,
+          child: SizedBox(
+            height: 72,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _BoxProgressBorderPainter(
+                      progress: progress,
+                      accentColor: AppColors.accent,
+                      radius: 16,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
-          if (remaining != null) ...[
-            const SizedBox(width: 10),
-            // Flexible, because this Row's other children are text and cannot
-            // shrink: on a 360px screen at a large system font a fixed trailing
-            // label overflows the row by a fraction of a pixel.
-            Flexible(
-              child: Text(
-                remaining,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface2.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                    child: LayoutBuilder(
+                      builder: (context, c) {
+                        return SizedBox(
+                          width: c.maxWidth,
+                          height: c.maxHeight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: SizedBox(
+                              width: c.maxWidth,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          chapterTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      if (onOpenChapters != null)
+                                        GestureDetector(
+                                          key: const ValueKey('audiobook-open-chapters'),
+                                          onTap: onOpenChapters,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(left: 4),
+                                            child: Icon(
+                                              Icons.format_list_bulleted_rounded,
+                                              size: 15,
+                                              color: AppColors.accent.withValues(alpha: 0.8),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    bookTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      children: [
+                                        Text(
+                                          scrubbing ? 'Jump to' : 'Sentence',
+                                          style: TextStyle(
+                                            color: scrubbing ? AppColors.accent : AppColors.textSecondary,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                        Text(
+                                          ' ${index + 1}',
+                                          style: const TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        if (total > 0)
+                                          Text(
+                                            ' / $total',
+                                            style: const TextStyle(
+                                              color: AppColors.textTertiary,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '$percent%',
+                                          style: TextStyle(
+                                            color: AppColors.accent,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        if (remaining != null) ...[
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '· $remaining',
+                                            style: const TextStyle(
+                                              color: AppColors.textTertiary,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
+                                        if (sleepMinutes != 0) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.accent.withValues(alpha: 0.15),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              sleepMinutes == -1 ? '⏳ End' : '⏳ ${sleepMinutes}m',
+                                              style: TextStyle(
+                                                color: AppColors.accent,
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -966,11 +893,11 @@ class _TranscriptState extends State<_Transcript> {
 
   // Shared by the real rows and by [_estimateExtent], so the estimate cannot
   // drift away from the layout it is estimating.
-  static const double _rowPadding = 10;
-  static const double _gutter = 26;
-  static const double _fontIdle = 17;
-  static const double _fontActive = 22;
-  static const double _lineHeight = 1.45;
+  static const double _rowPadding = 4;
+  static const double _gutter = 20;
+  static const double _fontIdle = 14.5;
+  static const double _fontActive = 16.5;
+  static const double _lineHeight = 1.48;
 
   /// How many frames one reveal may spend converging. Generous on purpose: the
   /// first open usually spends the first frame waiting for the list to attach,
@@ -1139,16 +1066,19 @@ class _TranscriptState extends State<_Transcript> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+              margin: EdgeInsets.symmetric(vertical: active ? 4 : 2, horizontal: 4),
               padding: EdgeInsets.symmetric(
-                vertical: active ? 10 : _rowPadding,
-                horizontal: active ? 14 : 6,
+                vertical: active ? 6 : _rowPadding,
+                horizontal: active ? 10 : 4,
               ),
               decoration: BoxDecoration(
                 color: active
-                    ? AppColors.accent.withValues(alpha: 0.12)
+                    ? AppColors.accent.withValues(alpha: 0.16)
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
+                border: active
+                    ? Border.all(color: AppColors.accent.withValues(alpha: 0.35), width: 1.2)
+                    : null,
+                borderRadius: BorderRadius.circular(10),
               ),
               child: AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 220),
@@ -1158,12 +1088,12 @@ class _TranscriptState extends State<_Transcript> {
                   color: active
                       ? Colors.white
                       : (i < widget.current
-                          ? const Color(0xFFA1A1AA).withValues(alpha: 0.40)
+                          ? const Color(0xFFA1A1AA).withValues(alpha: 0.42)
                           : Colors.white.withValues(alpha: 0.85)),
                   fontSize: active ? _fontActive : _fontIdle,
                   height: _lineHeight,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                  letterSpacing: active ? -0.2 : 0.0,
+                  letterSpacing: active ? -0.1 : 0.0,
                 ),
                 child: Text(
                   sentences[i].text,

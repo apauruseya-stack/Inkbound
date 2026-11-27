@@ -397,12 +397,10 @@ void main() {
 
       final ring = find.byKey(const ValueKey('audiobook-ring'));
       final box = tester.renderObject<RenderBox>(ring);
-      // Six o'clock is the second quarter of the circle, so about index 5.
-      final centre = box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2));
-      final r = box.size.width / 2;
       final gesture = await tester.startGesture(
-        centre + Offset(0, r * 0.97),
+        box.localToGlobal(Offset(box.size.width * 0.2, box.size.height / 2)),
       );
+      await gesture.moveTo(box.localToGlobal(Offset(box.size.width * 0.7, box.size.height / 2)));
       await tester.pump();
       await gesture.up();
       await tester.pumpAndSettle();
@@ -410,6 +408,33 @@ void main() {
       expect(cubit.seeks, hasLength(1));
       expect(cubit.seeks.last, greaterThan(cubit.seeks.first - 1));
       expect(cubit.seeks.last, greaterThan(0));
+      await cubit.close();
+    });
+
+    testWidgets('double tapping toggles player controls visibility', (
+      tester,
+    ) async {
+      final cubit = _FakeTtsCubit(total: 6);
+      await tester.pumpWidget(_sheet(cubit));
+      await tester.pumpAndSettle();
+
+      // Controls initially visible
+      expect(find.byKey(const ValueKey('audiobook-play')), findsOneWidget);
+
+      // Double tap title progress box to hide
+      await tester.tap(find.byKey(const ValueKey('audiobook-ring')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('audiobook-ring')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('audiobook-play')), findsNothing);
+      expect(find.byKey(const ValueKey('audiobook-controls-peek')), findsOneWidget);
+
+      // Tap peek indicator or double tap to restore
+      await tester.tap(find.byKey(const ValueKey('audiobook-controls-peek')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('audiobook-play')), findsOneWidget);
       await cubit.close();
     });
 
