@@ -8,6 +8,18 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.5 - 2026-11-27
+
+### Redesigned audiobook read-along & flexible narration highlights
+
+- **Audiobook player redesign**:
+  - **Flippable cover badge**: Top-right compact tile that smoothly toggles between the novel cover artwork and the chapter number (`CH #`).
+  - **Title progress perimeter box**: Left header box displaying chapter name, book title, and reading statistics framed by an animated perimeter stroke that serves as a clockwise progress bar.
+  - **Compact read-along transcript**: Optimized line heights and centered text allow 7–9+ sentences to be viewed at once without frequent scrolling.
+  - **Auto-hiding controls dock**: Double-tapping anywhere on the transcript or the title box hides or restores the playback controls, with an unobtrusive `Controls` peek indicator when minimized.
+- **Narration highlight target options**:
+  - Added preference to select **Both** (Sentence + Word), **Sentence only**, or **Word only** to suit individual reading preferences across both paged and scrolling modes.
+
 ## 4.2.4 - 2026-11-27
 
 ### Editorial reading themes & dimmed read sentences
