@@ -87,6 +87,11 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     ('wash', 'Wash'),
     ('underline', 'Underline'),
   ];
+  static const List<(String, String)> _highlightTargetOptions = [
+    ('both', 'Both (Sentence + Word)'),
+    ('sentence', 'Sentence only'),
+    ('word', 'Word only'),
+  ];
 
   String _labelOf(List<(String, String)> options, String value) {
     for (final (v, l) in options) {
@@ -739,6 +744,13 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 options: _highlightStyleOptions,
                 current: prefs.highlightStyle,
                 onPicked: prefs.setHighlightStyle,
+              ),
+              _pickerRow(
+                icon: Icons.highlight_alt_rounded,
+                title: 'Highlight target',
+                options: _highlightTargetOptions,
+                current: prefs.highlightTarget,
+                onPicked: prefs.setHighlightTarget,
               ),
               _toggleRow(
                 icon: Icons.my_location_rounded,

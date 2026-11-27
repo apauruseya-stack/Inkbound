@@ -236,6 +236,18 @@ enum TtsHighlightStyle {
   underline,
 }
 
+/// What parts of the narration to highlight on the page.
+enum TtsHighlightTarget {
+  /// Both the sentence (wash/underline) and the active word.
+  both,
+
+  /// Only the sentence being read (no word tracking).
+  sentence,
+
+  /// Only the active word as it is spoken (no full sentence background).
+  word,
+}
+
 class TtsHighlightText extends StatelessWidget {
   const TtsHighlightText({
     super.key,
@@ -249,12 +261,16 @@ class TtsHighlightText extends StatelessWidget {
     this.wordStart,
     this.wordEnd,
     this.style = TtsHighlightStyle.wash,
+    this.target = TtsHighlightTarget.both,
     this.pastTextColor,
     this.isPast = false,
     this.pastEnd,
   });
 
   final TtsHighlightStyle style;
+
+  /// Whether to highlight both sentence and word, sentence only, or word only.
+  final TtsHighlightTarget target;
 
   /// Optional character offsets within the sentence for active word tracking.
   final int? wordStart;
@@ -335,16 +351,26 @@ class TtsHighlightText extends StatelessWidget {
         // are painted from, and two constructions of "the same" span is exactly
         // the drift this file exists to prevent.
         final painted = _withTextColour();
-        final boxes = _boxes(context, constraints.maxWidth, painted);
+        final showSentenceBoxes = target != TtsHighlightTarget.word;
+        final showWordBoxes = target != TtsHighlightTarget.sentence;
+
+        final rawSentenceBoxes = showSentenceBoxes
+            ? _boxes(context, constraints.maxWidth, painted)
+            : const <Rect>[];
+        final sentenceBoxes = showSentenceBoxes && rawSentenceBoxes.isNotEmpty
+            ? ttsHighlightLineRects(rawSentenceBoxes)
+            : const <Rect>[];
+
         List<Rect>? wordBoxes;
-        if (rangeStart != null &&
+        if (showWordBoxes &&
+            rangeStart != null &&
             wordStart != null &&
             wordEnd != null &&
             wordEnd! > wordStart!) {
           final wStart = rangeStart! + wordStart!;
           final wEnd = (rangeStart! + wordEnd!).clamp(wStart, rangeEnd ?? wStart);
           if (wEnd > wStart) {
-            wordBoxes = ttsHighlightBoxes(
+            final rawWb = ttsHighlightBoxes(
               span: painted,
               start: wStart,
               end: wEnd,
@@ -353,16 +379,20 @@ class TtsHighlightText extends StatelessWidget {
               textAlign: textAlign,
               textScaler: MediaQuery.textScalerOf(context),
             );
+            if (rawWb.isNotEmpty) {
+              wordBoxes = ttsHighlightLineRects(rawWb);
+            }
           }
         }
+        final hasBoxes = sentenceBoxes.isNotEmpty || (wordBoxes != null && wordBoxes.isNotEmpty);
         return CustomPaint(
-          painter: boxes.isEmpty
+          painter: !hasBoxes
               ? null
               : _HighlightBoxPainter(
-                  ttsHighlightLineRects(boxes),
+                  sentenceBoxes,
                   fill: tintFor(pageBackground, choice),
                   style: style,
-                  wordBoxes: wordBoxes != null ? ttsHighlightLineRects(wordBoxes) : null,
+                  wordBoxes: wordBoxes,
                   accentColor: choice.color,
                 ),
           child: Text.rich(painted, textAlign: textAlign),
@@ -529,8 +559,9 @@ class _HighlightBoxPainter extends CustomPainter {
         );
       }
       if (wordBoxes != null && wordBoxes!.isNotEmpty) {
+        final wordFillAlpha = boxes.isEmpty ? 0.30 : 0.35;
         final wordPaint = Paint()
-          ..color = (accentColor ?? fill).withValues(alpha: 0.35);
+          ..color = (accentColor ?? fill).withValues(alpha: wordFillAlpha);
         for (final wb in wordBoxes!) {
           canvas.drawRRect(
             RRect.fromRectAndRadius(

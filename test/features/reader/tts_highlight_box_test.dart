@@ -647,4 +647,103 @@ void main() {
       expect(colours, isNot(contains(normalWhite)));
     });
   });
+
+  group('TtsHighlightTarget modes', () {
+    testWidgets('TtsHighlightTarget.sentence suppresses wordBoxes in painter', (tester) async {
+      const text = 'First line read. Second line active.';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TtsHighlightText(
+              span: _span(text),
+              textAlign: TextAlign.start,
+              pageBackground: const Color(0xFF101014),
+              choice: ttsHighlightChoiceFor('blue'),
+              rangeStart: 0,
+              rangeEnd: 15,
+              wordStart: 0,
+              wordEnd: 5,
+              target: TtsHighlightTarget.sentence,
+            ),
+          ),
+        ),
+      );
+
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(TtsHighlightText),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final dynamic painter = customPaint.painter;
+      expect(painter, isNotNull);
+      expect(painter.boxes, isNotEmpty);
+      expect(painter.wordBoxes, isNull);
+    });
+
+    testWidgets('TtsHighlightTarget.word suppresses sentence boxes in painter', (tester) async {
+      const text = 'First line read. Second line active.';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TtsHighlightText(
+              span: _span(text),
+              textAlign: TextAlign.start,
+              pageBackground: const Color(0xFF101014),
+              choice: ttsHighlightChoiceFor('blue'),
+              rangeStart: 0,
+              rangeEnd: 15,
+              wordStart: 0,
+              wordEnd: 5,
+              target: TtsHighlightTarget.word,
+            ),
+          ),
+        ),
+      );
+
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(TtsHighlightText),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final dynamic painter = customPaint.painter;
+      expect(painter, isNotNull);
+      expect(painter.boxes, isEmpty);
+      expect(painter.wordBoxes, isNotEmpty);
+    });
+
+    testWidgets('TtsHighlightTarget.both includes both sentence and word boxes', (tester) async {
+      const text = 'First line read. Second line active.';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TtsHighlightText(
+              span: _span(text),
+              textAlign: TextAlign.start,
+              pageBackground: const Color(0xFF101014),
+              choice: ttsHighlightChoiceFor('blue'),
+              rangeStart: 0,
+              rangeEnd: 15,
+              wordStart: 0,
+              wordEnd: 5,
+              target: TtsHighlightTarget.both,
+            ),
+          ),
+        ),
+      );
+
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(TtsHighlightText),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final dynamic painter = customPaint.painter;
+      expect(painter, isNotNull);
+      expect(painter.boxes, isNotEmpty);
+      expect(painter.wordBoxes, isNotEmpty);
+    });
+  });
 }
+

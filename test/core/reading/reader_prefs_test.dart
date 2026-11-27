@@ -25,6 +25,7 @@ void main() {
     expect(p.direction, 'ltr');
     expect(p.background, 'black');
     expect(p.keepScreenOn, isTrue);
+    expect(p.highlightTarget, 'both');
   });
 
   test('persists changes', () async {
@@ -32,9 +33,11 @@ void main() {
     final p = ReaderPrefs();
     await p.setFontSize(20);
     await p.setDirection('rtl');
+    await p.setHighlightTarget('sentence');
     final q = ReaderPrefs();
     expect(q.fontSize, 20);
     expect(q.direction, 'rtl');
+    expect(q.highlightTarget, 'sentence');
   });
 
   test('numeric prefs coerce int round-trips to double', () async {

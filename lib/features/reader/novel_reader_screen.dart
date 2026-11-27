@@ -1832,6 +1832,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
         style: prefs.highlightStyle == 'underline'
             ? TtsHighlightStyle.underline
             : TtsHighlightStyle.wash,
+        target: prefs.highlightTarget == 'sentence'
+            ? TtsHighlightTarget.sentence
+            : (prefs.highlightTarget == 'word'
+                ? TtsHighlightTarget.word
+                : TtsHighlightTarget.both),
         rangeStart: slice?.from,
         rangeEnd: slice?.to,
         wordStart: wordStart,
@@ -2041,6 +2046,11 @@ void _maybeFollowTtsScroll(TtsState state) {
     style: prefs.highlightStyle == 'underline'
         ? TtsHighlightStyle.underline
         : TtsHighlightStyle.wash,
+    target: prefs.highlightTarget == 'sentence'
+        ? TtsHighlightTarget.sentence
+        : (prefs.highlightTarget == 'word'
+            ? TtsHighlightTarget.word
+            : TtsHighlightTarget.both),
     rangeStart: rangeStart,
     rangeEnd: rangeEnd,
     wordStart: wordStart,
@@ -3400,6 +3410,21 @@ void _maybeFollowTtsScroll(TtsState state) {
                                 selected: prefs.highlightStyle,
                                 onSelect: (v) => apply(
                                   () => prefs.setHighlightStyle(v),
+                                ),
+                              ),
+                            ),
+                            readerSheetRow(
+                              icon: Icons.highlight_alt_rounded,
+                              label: 'Highlight target',
+                              child: ReaderSegmentedControl(
+                                options: const [
+                                  (value: 'both', label: 'Both'),
+                                  (value: 'sentence', label: 'Sentence'),
+                                  (value: 'word', label: 'Word'),
+                                ],
+                                selected: prefs.highlightTarget,
+                                onSelect: (v) => apply(
+                                  () => prefs.setHighlightTarget(v),
                                 ),
                               ),
                             ),

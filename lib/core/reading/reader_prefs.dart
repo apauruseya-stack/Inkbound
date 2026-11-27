@@ -72,6 +72,13 @@ class ReaderPrefs {
   Future<void> setHighlightStyle(String value) =>
       _box.put('highlightStyle', value);
 
+  /// Target of the read-aloud highlight: 'both' (sentence + word),
+  /// 'sentence' (sentence only), or 'word' (word only).
+  String get highlightTarget =>
+      _box.get('highlightTarget', defaultValue: 'both') as String;
+  Future<void> setHighlightTarget(String value) =>
+      _box.put('highlightTarget', value);
+
   /// Horizontal side margin (logical pixels) around reader text.
   double get marginWidth =>
       (_box.get('marginWidth', defaultValue: 20.0) as num).toDouble();
