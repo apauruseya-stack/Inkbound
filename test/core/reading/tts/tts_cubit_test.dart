@@ -137,6 +137,15 @@ class FakeTtsPlatform implements TtsPlatform {
   @override
   Future<bool> serviceRunning() async => serviceUp;
 
+  int setStillReadingPromptCalls = 0;
+  bool lastPrompt = false;
+
+  @override
+  Future<void> setStillReadingPrompt(bool prompt) async {
+    setStillReadingPromptCalls++;
+    lastPrompt = prompt;
+  }
+
   Future<void> dispose() => _events.close();
 }
 
@@ -1670,6 +1679,81 @@ void main() {
         TtsResumePoint.fingerprintOf('He drew his blade.'),
         isNot(TtsResumePoint.fingerprintOf('He drew his sword.')),
       );
+    });
+  });
+
+  group('bedtime autoplay still-reading check', () {
+    test('isBedtimeWindow identifies 12:30 AM to 7:00 AM correctly', () {
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 0, 29)), isFalse);
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 0, 30)), isTrue);
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 2, 0)), isTrue);
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 6, 59)), isTrue);
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 7, 0)), isFalse);
+      expect(TtsCubit.isBedtimeWindow(DateTime(2026, 11, 27, 14, 0)), isFalse);
+    });
+
+    test('chapter completion in bedtime window triggers stillReadingPrompt', () async {
+      final cubit = await build();
+      cubit.nowProvider = () => DateTime(2026, 11, 27, 2, 30); // 2:30 AM
+      var moved = false;
+      cubit.attachChapterNavigator(() async => moved = true);
+      cubit.attachChapterSource(
+        autoAdvance: TtsAutoAdvance(source: _FakeChapterSource(), index: 0),
+        workTitle: 'Earthsea',
+      );
+      cubit.loadChapter(bookId: 'b', chapterId: 'ch1', html: _chapterHtml);
+      await cubit.play();
+      platform.emit(const TtsSentenceStarted(0));
+      expect(cubit.state.stillReadingPrompt, isFalse);
+
+      platform.emit(const TtsCompleted());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cubit.state.stillReadingPrompt, isTrue);
+      expect(platform.lastPrompt, isTrue);
+      await cubit.close();
+    });
+
+    test('confirmStillReading dismisses prompt and tells platform', () async {
+      final cubit = await build();
+      cubit.nowProvider = () => DateTime(2026, 11, 27, 2, 30);
+      cubit.attachChapterNavigator(() async => true);
+      cubit.attachChapterSource(
+        autoAdvance: TtsAutoAdvance(source: _FakeChapterSource(), index: 0),
+        workTitle: 'Earthsea',
+      );
+      cubit.loadChapter(bookId: 'b', chapterId: 'ch1', html: _chapterHtml);
+      await cubit.play();
+      platform.emit(const TtsSentenceStarted(0));
+      platform.emit(const TtsCompleted());
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.stillReadingPrompt, isTrue);
+
+      cubit.confirmStillReading();
+      expect(cubit.state.stillReadingPrompt, isFalse);
+      expect(platform.lastPrompt, isFalse);
+      await cubit.close();
+    });
+
+    test('TtsStillReadingConfirmed event confirms still reading', () async {
+      final cubit = await build();
+      cubit.nowProvider = () => DateTime(2026, 11, 27, 2, 30);
+      cubit.attachChapterNavigator(() async => true);
+      cubit.attachChapterSource(
+        autoAdvance: TtsAutoAdvance(source: _FakeChapterSource(), index: 0),
+        workTitle: 'Earthsea',
+      );
+      cubit.loadChapter(bookId: 'b', chapterId: 'ch1', html: _chapterHtml);
+      await cubit.play();
+      platform.emit(const TtsSentenceStarted(0));
+      platform.emit(const TtsCompleted());
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.stillReadingPrompt, isTrue);
+
+      platform.emit(const TtsStillReadingConfirmed());
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.stillReadingPrompt, isFalse);
+      await cubit.close();
     });
   });
 }

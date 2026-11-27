@@ -82,6 +82,71 @@ class TtsCubit extends Cubit<TtsState> {
 
   Timer? _sleepTimer;
 
+  /// Returns the current time. Exposed so tests can simulate any hour of the day.
+  DateTime Function() nowProvider = DateTime.now;
+
+  /// Countdown timer for the bedtime "Are you still reading?" prompt before pausing.
+  Timer? _stillReadingPromptTimer;
+
+  /// How long the prompt waits for user response before auto-pausing.
+  static const Duration stillReadingPromptTimeout = Duration(seconds: 60);
+
+  /// Counts consecutive auto-advanced chapters in the bedtime window without interaction.
+  int _bedtimeAutoplayChapters = 0;
+
+  /// Whether [time] is inside the bedtime autoplay check window:
+  /// 12:30 AM (00:30) to 7:00 AM (07:00).
+  static bool isBedtimeWindow([DateTime? time]) {
+    final t = time ?? DateTime.now();
+    if (t.hour == 0 && t.minute >= 30) return true;
+    if (t.hour >= 1 && t.hour < 7) return true;
+    return false;
+  }
+
+  void _onUserInteraction() {
+    _bedtimeAutoplayChapters = 0;
+    if (state.stillReadingPrompt) {
+      confirmStillReading();
+    }
+  }
+
+  /// Confirms that the user is still reading, dismissing the bedtime prompt.
+  void confirmStillReading() {
+    _stillReadingPromptTimer?.cancel();
+    _stillReadingPromptTimer = null;
+    _bedtimeAutoplayChapters = 0;
+    if (state.stillReadingPrompt) {
+      emit(state.copyWith(stillReadingPrompt: false, clearError: true));
+      unawaited(_platform.setStillReadingPrompt(false));
+    }
+    if (state.status == TtsStatus.paused) {
+      unawaited(resume());
+    }
+  }
+
+  void _triggerStillReadingPrompt() {
+    if (state.stillReadingPrompt) return;
+    emit(state.copyWith(stillReadingPrompt: true));
+    unawaited(_platform.setStillReadingPrompt(true));
+
+    _stillReadingPromptTimer?.cancel();
+    _stillReadingPromptTimer = Timer(stillReadingPromptTimeout, () {
+      unawaited(_onStillReadingPromptExpired());
+    });
+  }
+
+  Future<void> _onStillReadingPromptExpired() async {
+    _stillReadingPromptTimer = null;
+    emit(state.copyWith(
+      stillReadingPrompt: false,
+      errorMessage: 'Paused: Bedtime check',
+    ));
+    unawaited(_platform.setStillReadingPrompt(false));
+    if (state.isSpeaking) {
+      await pause();
+    }
+  }
+
   Future<void> _initialiseEngine() async {
     emit(state.copyWith(status: TtsStatus.loading, clearError: true));
     try {
@@ -345,7 +410,10 @@ class TtsCubit extends Cubit<TtsState> {
   // ── transport ─────────────────────────────────────────────────────────────
 
   /// Speaks the loaded chapter from [from], defaulting to the current sentence.
-  Future<void> play({int? from}) async {
+  Future<void> play({int? from, bool isAutoAdvance = false}) async {
+    if (!isAutoAdvance) {
+      _onUserInteraction();
+    }
     if (_loaded.isEmpty) {
       emit(
         state.copyWith(
@@ -443,9 +511,16 @@ class TtsCubit extends Cubit<TtsState> {
   /// no longer on screen — the position in the chapter being left is still
   /// somewhere the user may want to come back to, so it is kept.
   Future<void> stop({bool clearPosition = true}) async {
+    _stillReadingPromptTimer?.cancel();
+    _stillReadingPromptTimer = null;
+    unawaited(_platform.setStillReadingPrompt(false));
     await _platform.stop();
     _cancelSleepTimer();
-    emit(state.copyWith(status: TtsStatus.idle, currentIndex: 0));
+    emit(state.copyWith(
+      status: TtsStatus.idle,
+      currentIndex: 0,
+      stillReadingPrompt: false,
+    ));
     // The prefetched chapter belongs to the run being abandoned.
     _autoAdvance?.invalidate();
     await _tearDownService();
@@ -462,6 +537,7 @@ class TtsCubit extends Cubit<TtsState> {
 
   /// Jumps to [index] and, if speech is running, restarts from there.
   Future<void> seek(int index) async {
+    _onUserInteraction();
     if (_loaded.isEmpty) return;
     final target = index.clamp(0, _loaded.length - 1);
     emit(state.copyWith(currentIndex: target));
@@ -524,14 +600,17 @@ class TtsCubit extends Cubit<TtsState> {
 
   // ── sleep timer ───────────────────────────────────────────────────────────
 
-  /// Stops reading after [minutes]; 0 cancels it.
+  /// Stops reading after [minutes]; 0 cancels it. -1 stops at end of chapter.
   Future<void> setSleepTimer(int minutes) async {
     _cancelSleepTimer();
-    await _prefs.setSleepTimerMinutes(minutes);
-    emit(state.copyWith(sleepTimerMinutes: minutes));
+    final effective = (minutes == TtsPrefs.kSleepTimerEndOfChapter || minutes > 0)
+        ? minutes
+        : 0;
+    await _prefs.setSleepTimerMinutes(effective);
+    emit(state.copyWith(sleepTimerMinutes: effective));
 
-    if (minutes <= 0) return;
-    _sleepTimer = Timer(Duration(minutes: minutes), () {
+    if (effective <= 0) return;
+    _sleepTimer = Timer(Duration(minutes: effective), () {
       unawaited(_onSleepTimerExpired());
     });
   }
@@ -581,9 +660,17 @@ class TtsCubit extends Cubit<TtsState> {
         // text that is no longer on screen.
         if (_loaded.isEmpty || index < 0 || index >= _loaded.length) return;
         _hasSuccessfulSentence = true;
-        emit(state.copyWith(currentIndex: index, clearError: true));
+        emit(state.copyWith(
+          currentIndex: index,
+          clearWordRange: true,
+          clearError: true,
+        ));
         _queuePosition(state.chapterId, index);
         unawaited(_syncServiceSentence());
+
+      case TtsRangeStart(:final sentenceIndex, :final start, :final end):
+        if (_loaded.isEmpty || sentenceIndex != state.currentIndex) return;
+        emit(state.copyWith(wordStart: start, wordEnd: end));
 
       case TtsSentenceFinished():
         // Also proof the engine spoke, not just that it started talking: some
@@ -664,13 +751,18 @@ class TtsCubit extends Cubit<TtsState> {
         unawaited(_onChapterCompleted());
 
       case TtsStopped():
-        emit(state.copyWith(status: TtsStatus.idle));
+        emit(state.copyWith(status: TtsStatus.idle, stillReadingPrompt: false));
+        _stillReadingPromptTimer?.cancel();
+        _stillReadingPromptTimer = null;
         // The notification's own Stop button acts on the engine directly, so
         // the service is already gone by the time this arrives. Without clearing
         // the flag here, the next play() would believe a foreground service is
         // still up and start narration with nothing keeping the process alive —
         // it would die the moment the app was backgrounded.
         _serviceUp = false;
+
+      case TtsStillReadingConfirmed():
+        confirmStillReading();
     }
   }
 
@@ -726,6 +818,21 @@ class TtsCubit extends Cubit<TtsState> {
     final autoAdvance = _autoAdvance;
     final navigator = _navigator;
 
+    // End-of-chapter sleep timer: stop here instead of advancing to next chapter
+    if (state.sleepTimerMinutes == TtsPrefs.kSleepTimerEndOfChapter) {
+      debugPrint('[TtsCubit] sleep timer reached end of chapter: stopping');
+      emit(
+        state.copyWith(
+          status: TtsStatus.idle,
+          sleepTimerMinutes: 0,
+          errorMessage: 'Sleep timer: finished chapter',
+        ),
+      );
+      await _prefs.setSleepTimerMinutes(0);
+      await _tearDownService();
+      return;
+    }
+
     // Every branch below logs. Auto-advance failing silently was the reason
     // this took three attempts to find: the panel just stops, with nothing to
     // say whether the chapter ran out, the page refused to turn, or the engine
@@ -767,6 +874,16 @@ class TtsCubit extends Cubit<TtsState> {
     }
     _advancing = true;
 
+    // Bedtime autoplay check: if autoplay is running between 12:30 AM and 7:00 AM,
+    // ask "Are you still reading?" like Netflix and auto-pause if unconfirmed.
+    if (_prefs.bedtimePromptEnabled && isBedtimeWindow(nowProvider())) {
+      _bedtimeAutoplayChapters++;
+      debugPrint(
+        '[TtsCubit] bedtime autoplay check: chapter $_bedtimeAutoplayChapters in night window',
+      );
+      _triggerStillReadingPrompt();
+    }
+
     bool moved;
     try {
       moved = await navigator();
@@ -799,7 +916,7 @@ class TtsCubit extends Cubit<TtsState> {
     unawaited(autoAdvance.prefetch());
 
     // From the top: this is the start of a chapter nobody has read yet.
-    await play(from: 0);
+    await play(from: 0, isAutoAdvance: true);
     debugPrint(
       '[TtsCubit] continued into ${state.chapterId}: '
       '${_loaded.length} sentences, index ${state.currentIndex}',
@@ -886,6 +1003,9 @@ class TtsCubit extends Cubit<TtsState> {
     _persistTimer = Timer(const Duration(seconds: 2), _flushPosition);
   }
 
+  /// Public flush method for lifecycle hooks (e.g. app paused/backgrounded).
+  Future<void> flushPosition() => _flushPosition();
+
   /// Writes any pending position.
   ///
   /// Returns the write so [pause], [stop] and [close] can await it. Firing it
@@ -929,6 +1049,8 @@ class TtsCubit extends Cubit<TtsState> {
     // makes resume features unused.
     await _flushPosition();
     _cancelSleepTimer();
+    _stillReadingPromptTimer?.cancel();
+    _stillReadingPromptTimer = null;
     // Narration deliberately outlives the reader, so the service is left
     // running. Only the chapter source is dropped — a completion after this
     // must not try to fetch a chapter the user is no longer in.

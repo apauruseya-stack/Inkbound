@@ -221,10 +221,10 @@ void main() {
       await tester.pumpWidget(_sheet(cubit));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('audiobook-row-8')));
+      await tester.tap(find.byKey(const ValueKey('audiobook-row-7')));
       await tester.pump();
 
-      expect(cubit.seeks, [8]);
+      expect(cubit.seeks, [7]);
       await cubit.close();
     });
 
@@ -464,6 +464,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      await cubit.close();
+    });
+
+    testWidgets('chapter number and title update dynamically when provider changes', (
+      tester,
+    ) async {
+      var currentChapter = 0;
+      final cubit = _FakeTtsCubit(total: 6);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TtsAudiobookSheet(
+            cubit: cubit,
+            bookTitle: 'A Wizard of Earthsea',
+            chapterTitle: () => 'Chapter ${currentChapter + 1}',
+            canPreviousChapter: () => true,
+            canNextChapter: () => true,
+            onPreviousChapter: () {},
+            onNextChapter: () {},
+            cover: null,
+            chapterLabels: const ['1', '2', '3'],
+            chapterTitles: const ['One', 'Two', 'Three'],
+            currentChapter: 0,
+            currentChapterProvider: () => currentChapter,
+            chapterLabelsProvider: () => const ['1', '2', '3'],
+            chapterTitlesProvider: () => const ['One', 'Two', 'Three'],
+            onSelectChapter: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chapter 1'), findsOneWidget);
+
+      currentChapter = 1;
+      cubit.emit(cubit.state.copyWith(currentIndex: 0));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chapter 2'), findsOneWidget);
       await cubit.close();
     });
   });

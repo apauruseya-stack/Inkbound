@@ -393,7 +393,7 @@ class _StubTtsCubit extends Cubit<TtsState> implements TtsCubit {
   }
 
   @override
-  Future<void> play({int? from}) async {
+  Future<void> play({int? from, bool isAutoAdvance = false}) async {
     playCalls++;
     playFrom = from ?? state.currentIndex;
   }
@@ -1179,6 +1179,8 @@ void main() {
 
         expect(find.byType(TtsAudiobookSheet), findsNothing);
         expect(find.byType(NovelReaderScreen), findsOneWidget);
+        expect(find.textContaining('Alpha sentence one', findRichText: true),
+            findsWidgets);
         expect(find.textContaining('Alpha sentence one', findRichText: true),
             findsWidgets);
         await disposeReader(tester);

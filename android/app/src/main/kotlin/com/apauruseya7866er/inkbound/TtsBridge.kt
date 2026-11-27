@@ -168,6 +168,12 @@ object TtsBridge : TtsEngine.Listener {
 
             "serviceRunning" -> result.success(TtsService.isRunning)
 
+            "setStillReadingPrompt" -> {
+                val prompt = call.argument<Boolean>("prompt") ?: false
+                TtsService.setStillReadingPrompt(prompt)
+                result.success(null)
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -228,6 +234,19 @@ object TtsBridge : TtsEngine.Listener {
 
     override fun onStopped() {
         emit(mapOf("type" to "stopped"))
+    }
+
+    override fun onRangeStart(sentenceIndex: Int, start: Int, end: Int) {
+        emit(mapOf(
+            "type" to "rangeStart",
+            "sentenceIndex" to sentenceIndex,
+            "start" to start,
+            "end" to end,
+        ))
+    }
+
+    override fun onStillReadingConfirmed() {
+        emit(mapOf("type" to "stillReadingConfirmed"))
     }
 
     /**

@@ -36,6 +36,7 @@ import 'core/zmode/zmode_prefs.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_font_prefs.dart';
 import 'core/theme/theme_controller.dart';
+import 'core/mode/novel_only.dart';
 import 'core/tv/tv_route_pop_guard.dart';
 import 'core/tv/tv_viewport.dart';
 import 'l10n/app_localizations.dart';
@@ -87,11 +88,8 @@ Future<void> main() async {
       // Resolve Apple TV before media_kit — Dart reports tvOS as iOS, and the
       // version string often has no "tvos" token, so we ask the native runner.
       final appleTv = await resolveAppleTv();
-      // media_kit (libmpv) has no tvOS libs — Apple TV plays via AVPlayer instead.
-      // Calling ensureInitialized here prints + throws and used to derail boot.
-      // On old Android 8 / Fire TV the native libs can also fail to load; guard
-      // those so the UI still comes up (playback may be unavailable there).
-      if (!appleTv) {
+      // In novel-only mode, video player native libs (libmpv) are not needed.
+      if (!appleTv && !kNovelOnly) {
         try {
           MediaKit.ensureInitialized();
         } catch (e, st) {

@@ -54,32 +54,52 @@ class TtsService : Service() {
      *  apart from the user pressing pause and don't fight them for the speaker. */
     private var pausedForFocusLoss = false
 
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (!TtsEngine.isPaused()) {
+                    pauseFromNotification()
+                }
+            }
+        }
+    }
+    private var noisyReceiverRegistered = false
+
+    private fun registerNoisyReceiver() {
+        if (!noisyReceiverRegistered) {
+            registerReceiver(noisyReceiver, android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (noisyReceiverRegistered) {
+            try {
+                unregisterReceiver(noisyReceiver)
+            } catch (_: Exception) {}
+            noisyReceiverRegistered = false
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         createChannel()
-        session = MediaSessionCompat(this, "ZangetsuTts").apply {
+        session = MediaSessionCompat(this, "InkboundTts").apply {
             setCallback(
                 object : MediaSessionCompat.Callback() {
                     override fun onPlay() = resumeFromNotification()
                     override fun onPause() = pauseFromNotification()
                     override fun onStop() = stopFromNotification()
 
-                    // A headset's next/previous, and the fast-forward/rewind a
-                    // Bluetooth remote sends for the same intent, move one
-                    // sentence — the same granularity as the notification's own
-                    // buttons, so the key and the on-screen control agree.
-                    //
-                    // Chapter-level skipping is deliberately not here: the chapter
-                    // list lives in Dart, and a media key that worked only while
-                    // the reader happened to be open would be worse than one that
-                    // is absent.
+                    // Single-step sentence skip on next/previous.
                     override fun onSkipToNext() = skipFromNotification(1)
                     override fun onSkipToPrevious() = skipFromNotification(-1)
-                    override fun onFastForward() = skipFromNotification(1)
-                    override fun onRewind() = skipFromNotification(-1)
+                    // Paragraph-level jump (~3 sentences) on fast-forward / rewind.
+                    override fun onFastForward() = skipFromNotification(3)
+                    override fun onRewind() = skipFromNotification(-3)
 
                     /**
                      * A seek needs a position the engine does not expose over
@@ -113,6 +133,7 @@ class TtsService : Service() {
                 stopEverything()
                 return START_NOT_STICKY
             }
+            ACTION_STILL_READING -> stillReadingFromNotification()
             ACTION_PAUSE -> pauseFromNotification()
             ACTION_RESUME -> resumeFromNotification()
             ACTION_NEXT -> skipFromNotification(1)
@@ -122,6 +143,7 @@ class TtsService : Service() {
                 markRunning(true)
                 acquireWakeLock()
                 requestAudioFocus()
+                registerNoisyReceiver()
                 updateNotification()
             }
         }
@@ -129,6 +151,7 @@ class TtsService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNoisyReceiver()
         releaseWakeLock()
         abandonAudioFocus()
         markRunning(false)
@@ -217,11 +240,9 @@ class TtsService : Service() {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(attrs)
                 .setOnAudioFocusChangeListener(focusListener)
-                // Resume only for a loss the system will give back (a phone
-                // call). For a permanent loss the user has to press play, so a
-                // notification cannot later start speech the user did not ask
-                // for.
-                .setWillPauseWhenDucked(false)
+                // Spoken word content: pause when ducked so speech does not speak over
+                // GPS directions, phone notifications, or incoming alerts.
+                .setWillPauseWhenDucked(true)
                 .build()
             focusRequest = request
             am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -241,25 +262,32 @@ class TtsService : Service() {
                 // Permanent: another app owns audio now and we will not get it
                 // back automatically.
                 pausedForFocusLoss = false
-                if (TtsEngine.isPaused()) Unit else TtsEngine.pause()
+                if (!TtsEngine.isPaused()) TtsEngine.pause()
+                abandonAudioFocus()
+                releaseWakeLock()
+                unregisterNoisyReceiver()
                 updateNotification()
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // Temporary (a notification, a short video). Remember that WE
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Temporary (a notification, GPS guidance, a short video). Remember that WE
                 // did not choose to stop, so focus coming back can resume us.
                 if (TtsEngine.isPaused()) {
                     Unit
                 } else {
                     pausedForFocusLoss = true
                     TtsEngine.pause()
+                    releaseWakeLock()
+                    unregisterNoisyReceiver()
                     updateNotification()
                 }
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Unit
             AudioManager.AUDIOFOCUS_GAIN -> {
                 if (pausedForFocusLoss) {
                     pausedForFocusLoss = false
                     TtsEngine.resume()
+                    acquireWakeLock()
+                    registerNoisyReceiver()
                     updateNotification()
                 }
             }
@@ -298,25 +326,39 @@ class TtsService : Service() {
 
     private fun buildNotification(): Notification {
         val speaking = TtsEngine.isPaused().not()
+        val notiTitle = if (isStillReadingPrompt) "Are you still reading?" else title
+        val notiText = if (isStillReadingPrompt) "Tap 'Yes' to continue, or playback will pause." else subtitle
+        val notiSub = if (isStillReadingPrompt) "Bedtime check" else (if (speaking) "Reading" else "Paused")
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(title)
-            .setContentText(subtitle)
-            .setSubText(if (speaking) "Reading" else "Paused")
+            .setContentTitle(notiTitle)
+            .setContentText(notiText)
+            .setSubText(notiSub)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(!isStillReadingPrompt)
+            .setSilent(!isStillReadingPrompt)
+            .setPriority(if (isStillReadingPrompt) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setContentIntent(contentIntent())
-            .addAction(
+
+        if (isStillReadingPrompt) {
+            builder.addAction(
                 NotificationCompat.Action(
-                    android.R.drawable.ic_media_previous,
-                    "Previous sentence",
-                    servicePendingIntent(ACTION_PREVIOUS, REQ_PREVIOUS),
+                    android.R.drawable.ic_input_add,
+                    "Yes, still reading",
+                    servicePendingIntent(ACTION_STILL_READING, REQ_STILL_READING),
                 ),
             )
+        }
+
+        builder.addAction(
+            NotificationCompat.Action(
+                android.R.drawable.ic_media_previous,
+                "Previous sentence",
+                servicePendingIntent(ACTION_PREVIOUS, REQ_PREVIOUS),
+            ),
+        )
 
         if (speaking) {
             builder.addAction(
@@ -383,8 +425,20 @@ class TtsService : Service() {
 
     // ── notification-driven transport ────────────────────────────────────────
 
+    private fun stillReadingFromNotification() {
+        setStillReadingPrompt(false)
+        TtsEngine.confirmStillReading()
+        if (TtsEngine.isPaused()) {
+            resumeFromNotification()
+        } else {
+            updateNotification()
+        }
+    }
+
     private fun pauseFromNotification() {
         TtsEngine.pause()
+        releaseWakeLock()
+        unregisterNoisyReceiver()
         updateNotification()
     }
 
@@ -392,6 +446,7 @@ class TtsService : Service() {
         TtsEngine.resume()
         requestAudioFocus()
         acquireWakeLock()
+        registerNoisyReceiver()
         updateNotification()
     }
 
@@ -407,6 +462,7 @@ class TtsService : Service() {
         TtsEngine.stop()
         releaseWakeLock()
         abandonAudioFocus()
+        unregisterNoisyReceiver()
         updateNotification()
         stopForegroundCompat()
         markRunning(false)
@@ -516,6 +572,7 @@ class TtsService : Service() {
         private const val MAX_WAKELOCK_MS = 6 * 60 * 60 * 1000L
 
         const val ACTION_STOP = "com.apauruseya7866er.inkbound.tts.STOP"
+        const val ACTION_STILL_READING = "com.apauruseya7866er.inkbound.tts.STILL_READING"
         const val ACTION_PAUSE = "com.apauruseya7866er.inkbound.tts.PAUSE"
         const val ACTION_RESUME = "com.apauruseya7866er.inkbound.tts.RESUME"
         const val ACTION_NEXT = "com.apauruseya7866er.inkbound.tts.NEXT"
@@ -526,6 +583,15 @@ class TtsService : Service() {
         private const val REQ_NEXT = 12
         private const val REQ_PREVIOUS = 13
         private const val REQ_STOP = 14
+        private const val REQ_STILL_READING = 15
+
+        var isStillReadingPrompt: Boolean = false
+            private set
+
+        fun setStillReadingPrompt(prompt: Boolean) {
+            isStillReadingPrompt = prompt
+            instance?.updateNotification()
+        }
 
         /** Label shown in the notification. */
         var title: String = "Reading aloud"

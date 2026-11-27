@@ -242,6 +242,13 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
 
     final written = await LnReaderSeedRepo.installLanguage(
       sl<LnReaderExtensionService>(),
+      onProgress: (done, total) {
+        if (mounted) {
+          setState(() {
+            _installedCount = done;
+          });
+        }
+      },
     );
     if (!mounted) return;
     setState(() {

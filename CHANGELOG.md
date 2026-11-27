@@ -8,6 +8,40 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.4 - 2026-11-27
+
+### Editorial reading themes & dimmed read sentences
+
+- **4 new luxury & editorial themes**:
+  - **Apple Premium** (default): deep obsidian background (`#101014`), crisp titanium text (`#F5F5F7`), warm muted accents, and elegant serif typography.
+  - **Luxury Cinematic**: pitch-dark noir styling with gentle rose-tinted editorial highlights.
+  - **Bold Editorial**: high-contrast publication format with coral accents and refined readability.
+  - **Signature Fusion**: subtle slate twilight with soft amber warmth.
+- **Dimmed read sentences**: Sentences that have already been read are rendered in a dimmed tone in both the live reader view and the audiobook transcript, keeping your active reading spot immediately clear.
+- Default reading typography now selects Serif at 21pt with a 1.75 line height for optimal reading comfort.
+
+### Reorganized settings & visual theme picker
+
+- **Natural layout**: Reader Settings and in-reader settings sheet are now organized into logical cards: Theme & Appearance, Typography, Page & Layout, Read-Aloud & TTS, Content Cleanup, and Comfort & Gestures.
+- **Real swatches**: Theme pickers now feature real color preview swatches with direct labels instead of guesswork.
+- **Zero duplicates**: Eliminated redundant duplicate toggles and exposed previously orphaned preferences (letter spacing, word spacing, background opacity, follow narration, and highlight style).
+
+### Bedtime autoplay & smart sleep check
+
+- **"Are you still reading?"**: If audiobook background autoplay continues past chapter completion during bedtime hours (12:30 AM – 7:00 AM), playback pauses and presents a prompt or system notification to prevent reading an entire novel while asleep.
+
+### Enhanced text cleanup & scraper notice removal
+
+- **Zero-width evasion filtering**: Automatically strips invisible zero-width spaces (`\u200B`, `\u200C`, `\u200D`, `\uFEFF`) used by aggregator scrapers to evade regex filters.
+- **Anti-piracy disclaimer removal**: Removes unauthorized scraper notices and domain disclaimers.
+- **Bracketed watermark stripping**: Detects and eliminates injected watermarks (`[Visit site...]`, `(Read on...)`).
+- **TTS narration punctuation collapse**: Cleans up repeated punctuation and punctuation spam in TTS narration.
+
+### Performance & chapter progression
+
+- **Fast extension repo indexing & source detection**: Accelerated extension loading and instant dead/disabled source health detection.
+- **Automatic chapter progression**: Fixed chapter numbering and state persistence so chapter progression updates seamlessly without getting stuck on transitions.
+
 ## 4.2.3 - 2026-10-17
 
 ### One player instead of two

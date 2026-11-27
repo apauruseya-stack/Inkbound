@@ -253,5 +253,31 @@ void main() {
     test('sanitise leaves ordinary prose alone', () {
       expect(NarrationFilter.sanitise('He drew his blade.'), 'He drew his blade.');
     });
+
+    test('sanitise strips decorative geometric symbols and divider runs', () {
+      expect(NarrationFilter.sanitise('He stopped. ◆ ◆ ◆ Then moved.'), 'He stopped. Then moved.');
+      expect(NarrationFilter.sanitise('Chapter 1 ★ ★ ★'), 'Chapter 1');
+      expect(NarrationFilter.sanitise('*** Scene break ***'), 'Scene break');
+    });
+
+    test('sanitise collapses repeated punctuation runs', () {
+      expect(NarrationFilter.sanitise('Wait,,,,, what?'), 'Wait, what?');
+      expect(NarrationFilter.sanitise('No----- really?'), 'No- really?');
+    });
+
+    test('skipSentence skips piracy notices and bracketed watermarks', () {
+      expect(
+        NarrationFilter.skipSentence(
+          'This story has been stolen from Royal Road without the author\'s consent.',
+        ),
+        isTrue,
+      );
+      expect(
+        NarrationFilter.skipSentence(
+          '[Read this chapter first on NovelFull.com]',
+        ),
+        isTrue,
+      );
+    });
   });
 }

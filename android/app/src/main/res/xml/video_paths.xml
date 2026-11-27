@@ -7,6 +7,7 @@
     <external-path name="external" path="." />
     <external-files-path name="external_files" path="." />
     <external-media-path name="external_media" path="." />
-    <files-path name="files" path="." />
+    <files-path name="files" path="downloads/" />
+    <files-path name="torrent_files" path="torrent_downloads/" />
     <cache-path name="cache" path="." />
 </paths>

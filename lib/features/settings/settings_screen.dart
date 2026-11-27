@@ -880,14 +880,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords: 'source priority order auto resolve sweep anime movies tv',
       onTap: () => _push(const SourcePriorityScreen()),
     ),
-    _SettingsEntry(
-      section: SettingsSection.sources,
-      icon: Icons.public_rounded,
-      title: l10n.streamingRegion,
-      subtitle: '${l10n.streamingRegionSubtitle} · ${StreamingPrefs.region}',
-      keywords: 'streaming region country provider watch service catalogue',
-      onTap: _pickStreamingRegion,
-    ),
+    if (!kNovelOnly)
+      _SettingsEntry(
+        section: SettingsSection.sources,
+        icon: Icons.public_rounded,
+        title: l10n.streamingRegion,
+        subtitle: '${l10n.streamingRegionSubtitle} · ${StreamingPrefs.region}',
+        keywords: 'streaming region country provider watch service catalogue',
+        onTap: _pickStreamingRegion,
+      ),
     _SettingsEntry(
       section: SettingsSection.sources,
       icon: Icons.health_and_safety_outlined,
@@ -1015,14 +1016,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords: 'storage space cache clear disk usage',
       onTap: () => _push(const StorageSettingsScreen()),
     ),
-    _SettingsEntry(
-      section: SettingsSection.downloads,
-      icon: Icons.downloading_outlined,
-      title: l10n.torrents,
-      subtitle: l10n.torrentsSubtitle,
-      keywords: 'torrent magnet streaming seed data wifi',
-      onTap: () => _push(const TorrentSettingsScreen()),
-    ),
+    if (!kNovelOnly)
+      _SettingsEntry(
+        section: SettingsSection.downloads,
+        icon: Icons.downloading_outlined,
+        title: l10n.torrents,
+        subtitle: l10n.torrentsSubtitle,
+        keywords: 'torrent magnet streaming seed data wifi',
+        onTap: () => _push(const TorrentSettingsScreen()),
+      ),
     // Interface & notifications
     _SettingsEntry(
       section: SettingsSection.interface,

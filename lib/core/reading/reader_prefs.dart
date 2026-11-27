@@ -24,16 +24,17 @@ class ReaderPrefs {
   // ── Novel ───────────────────────────────────────────────────────────────
   /// Reader text size in logical pixels.
   double get fontSize =>
-      (_box.get('fontSize', defaultValue: 16.0) as num).toDouble();
+      (_box.get('fontSize', defaultValue: 21.0) as num).toDouble();
   Future<void> setFontSize(double value) => _box.put('fontSize', value);
 
   /// Line-height multiplier for reader body text.
   double get lineHeight =>
-      (_box.get('lineHeight', defaultValue: 1.6) as num).toDouble();
+      (_box.get('lineHeight', defaultValue: 1.75) as num).toDouble();
   Future<void> setLineHeight(double value) => _box.put('lineHeight', value);
 
-  /// Reader background/text theme: 'dark' | 'black' | 'sepia'.
-  String get theme => _box.get('theme', defaultValue: 'dark') as String;
+  /// Reader background/text theme: 'apple_premium' | 'luxury_cinematic' | 'bold_editorial' | 'signature_fusion' | 'dark' | 'black' | 'sepia' | 'gray' | 'paper'.
+  String get theme =>
+      _box.get('theme', defaultValue: 'apple_premium') as String;
   Future<void> setTheme(String value) => _box.put('theme', value);
 
   /// Colour of the read-aloud highlight, as an id into the highlight palette.
@@ -63,6 +64,13 @@ class ReaderPrefs {
       ) as String;
   Future<void> setHighlightTextColor(String value) =>
       _box.put('highlightTextColor', value);
+
+  /// Visual style of the read-aloud highlight: 'wash' (translucent fill) or
+  /// 'underline' (colored line underneath words).
+  String get highlightStyle =>
+      _box.get('highlightStyle', defaultValue: 'wash') as String;
+  Future<void> setHighlightStyle(String value) =>
+      _box.put('highlightStyle', value);
 
   /// Horizontal side margin (logical pixels) around reader text.
   double get marginWidth =>
@@ -319,9 +327,9 @@ class ReaderPrefs {
   Future<void> setOrientation(String value) => _box.put('orientation', value);
 
   // ── Novel (typography) ─────────────────────────────────────────────────
-  /// Body font family: 'inter' | 'serif' | 'system'.
+  /// Body font family: 'serif' | 'inter' | 'system'.
   String get fontFamily =>
-      _box.get('fontFamily', defaultValue: 'inter') as String;
+      _box.get('fontFamily', defaultValue: 'serif') as String;
   Future<void> setFontFamily(String value) => _box.put('fontFamily', value);
 
   /// Whether body text is justified instead of ragged-edge.

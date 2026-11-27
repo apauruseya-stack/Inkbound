@@ -352,14 +352,14 @@ class TextFilterEngine {
     var s = input.replaceAll(_seps[0], ' ');
     s = s.replaceAll(_seps[1], '\n');
     s = s.replaceAll(_seps[2], '\n');
-    s = _dropEmptyQuotes(s);
+    s = _dropEmptyQuotes(s).replaceAll(_seps[0], ' ');
     s = _trimEdges(s);
 
     var changed = true;
     while (changed && s.isNotEmpty) {
       changed = false;
       final before = s;
-      s = _dropEmptyQuotes(_trimEdges(s));
+      s = _dropEmptyQuotes(_trimEdges(s)).replaceAll(_seps[0], ' ');
 
       final lead = s[0];
       if (_quotes.contains(lead) && _count(s, lead).isOdd) {
@@ -384,6 +384,7 @@ class TextFilterEngine {
   /// pretending to be a sentence, and the page should not show it.
   static const List<String> _emptyQuotePairs = [
     '""', "''", '“”', '‘’', '「」', '『』', '《》',
+    '[]', '()', '（）', '【】', '{}', '<>',
   ];
 
   static String _dropEmptyQuotes(String s) {
@@ -612,6 +613,25 @@ const List<TextFilterRule> builtinTextFilterRules = [
     id: 'builtin_email',
     pattern: r'^\s*[\w.+-]+@[\w-]+(?:\.[\w-]+)+\s*$',
     label: 'Email-only lines',
+  ),
+  TextFilterRule(
+    id: 'builtin_bracketed_watermark',
+    pattern:
+        r'[\[(（【][^\])）】\n]{0,140}\b(?:read|published|found|updated|source|taken|stolen|translated|lightnovel|novelfull|boxnovel|freewebnovel|webnovel|novelbin|wuxiaworld|novelupdates)\b[^\])）】\n]*[\])）】]',
+    label: 'Bracketed site watermarks',
+  ),
+  TextFilterRule(
+    id: 'builtin_anti_piracy_disclaimer',
+    pattern:
+        r'\b(?:stolen|taken|unlawfully\s+obtained|unauthorized\s+(?:copy|site|source|rehost))\s+(?:from|on)\s+(?:royal\s*road|scribble\s*hub|patreon|novelbin|webnovel|the\s+original)\b.*'
+        r'|^\s*if\s+you\s+(?:find|see|are\s+reading)\s+(?:this|my)\s+(?:(?:novel|story|work|book|chapter)\s+)?on\s+(?:an?\s+)?(?:unauthorized|pirated?|stolen|other)\s+(?:site|platform|website|domain)\b.*',
+    label: 'Anti-piracy / scraper disclaimers',
+  ),
+  TextFilterRule(
+    id: 'builtin_spaced_watermark',
+    pattern:
+        r'\b[a-z]\s+[a-z]\s+[a-z]\s+[a-z]\s+(?:[a-z]\s+){1,10}\.\s*[a-z]\s*[a-z]\s*[a-z]\b.*',
+    label: 'Spaced-out domain watermarks',
   ),
 ];
 

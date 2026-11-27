@@ -41,7 +41,10 @@ void main() {
     test('novel defaults', () async {
       await ReaderPrefs.init();
       final p = ReaderPrefs();
-      expect(p.fontFamily, 'inter');
+      expect(p.fontFamily, 'serif');
+      expect(p.fontSize, 21.0);
+      expect(p.lineHeight, 1.75);
+      expect(p.theme, 'apple_premium');
       expect(p.textAlignJustify, isFalse);
       expect(p.paragraphSpacing, 8);
       expect(p.novelPaginated, isFalse);

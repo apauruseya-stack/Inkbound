@@ -15,8 +15,11 @@ class TtsState extends Equatable {
     this.sleepTimerMinutes = 0,
     this.sentenceGap = 1,
     this.backgroundPlayback = true,
+    this.stillReadingPrompt = false,
     this.errorMessage,
     this.sentences = const [],
+    this.wordStart,
+    this.wordEnd,
   });
 
   /// Speech lifecycle. [unavailable] is distinct from [idle]: the device has no
@@ -51,6 +54,9 @@ class TtsState extends Equatable {
   /// reads as broken rather than as a setting.
   final bool backgroundPlayback;
 
+  /// True when the "Are you still reading?" bedtime check is prompting the user.
+  final bool stillReadingPrompt;
+
   /// Set when speech could not start or a sentence failed. Shown once, then
   /// cleared by the next successful action.
   final String? errorMessage;
@@ -58,6 +64,11 @@ class TtsState extends Equatable {
   /// Parsed sentences for [chapterId], so the reader can highlight by sentence
   /// without re-parsing. Empty whenever no chapter is loaded.
   final List<TtsSentenceView> sentences;
+
+  /// The character offset within [currentSentence] currently being spoken,
+  /// reported by engines that support `onRangeStart`.
+  final int? wordStart;
+  final int? wordEnd;
 
   bool get isActive =>
       status == TtsStatus.speaking || status == TtsStatus.paused;
@@ -98,9 +109,13 @@ class TtsState extends Equatable {
     int? sleepTimerMinutes,
     int? sentenceGap,
     bool? backgroundPlayback,
+    bool? stillReadingPrompt,
     String? errorMessage,
     bool clearError = false,
     List<TtsSentenceView>? sentences,
+    int? wordStart,
+    int? wordEnd,
+    bool clearWordRange = false,
   }) => TtsState(
     status: status ?? this.status,
     currentIndex: currentIndex ?? this.currentIndex,
@@ -114,8 +129,11 @@ class TtsState extends Equatable {
     sleepTimerMinutes: sleepTimerMinutes ?? this.sleepTimerMinutes,
     sentenceGap: sentenceGap ?? this.sentenceGap,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    stillReadingPrompt: stillReadingPrompt ?? this.stillReadingPrompt,
     errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     sentences: sentences ?? this.sentences,
+    wordStart: clearWordRange ? null : (wordStart ?? this.wordStart),
+    wordEnd: clearWordRange ? null : (wordEnd ?? this.wordEnd),
   );
 
   @override
@@ -132,8 +150,11 @@ class TtsState extends Equatable {
     sleepTimerMinutes,
     sentenceGap,
     backgroundPlayback,
+    stillReadingPrompt,
     errorMessage,
     sentences,
+    wordStart,
+    wordEnd,
   ];
 }
 

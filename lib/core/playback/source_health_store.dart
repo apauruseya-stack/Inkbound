@@ -138,11 +138,14 @@ class SourceHealthStore extends ChangeNotifier {
   Future<void> record(String id, SourceOutcome outcome, {int? responseMs}) async {
     final box = _box;
     if (box == null) return;
-    // Only a hard error is "dead" (and thus skippable in search). slow / timeout
-    // (just slow — e.g. Stremio's addon search) / Cloudflare-blocked / empty all
-    // mean the source is ALIVE, so they read as ok.
+    // Hard errors, Cloudflare blocks, and timeouts mark a source dead (so search
+    // can skip/deprioritize them and the user is alerted). Slow responses are
+    // flagged slow. Empty-without-error is ok (not a strike).
     final (status, reason) = switch (outcome) {
       SourceOutcome.error => (SourceHealth.dead, 'error'),
+      SourceOutcome.blocked => (SourceHealth.dead, 'blocked'),
+      SourceOutcome.timeout => (SourceHealth.dead, 'timeout'),
+      SourceOutcome.slow => (SourceHealth.slow, 'slow'),
       _ => (SourceHealth.ok, 'ok'),
     };
     await box.put(
@@ -173,10 +176,10 @@ class SourceHealthStore extends ChangeNotifier {
   static String _playKey(String id) => 'play::$id';
 
   /// How many DISTINCT titles must fail to resolve before playback is called
-  /// dead. Per-title, not per-attempt: retrying the same broken title five
-  /// times is one piece of evidence, not five, and a title genuinely missing
+  /// dead. Per-title, not per-attempt: retrying the same broken title three
+  /// times is one piece of evidence, not three, and a title genuinely missing
   /// from a source is not the source's fault.
-  static const int deadAfterTitles = 6;
+  static const int deadAfterTitles = 3;
 
   /// Evidence older than this is dropped. A source that broke months ago and
   /// was fixed should not still be carrying strikes.

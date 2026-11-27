@@ -17,9 +17,10 @@ void main() {
   test('defaults', () async {
     await ReaderPrefs.init();
     final p = ReaderPrefs();
-    expect(p.fontSize, 16);
-    expect(p.lineHeight, 1.6);
-    expect(p.theme, 'dark');
+    expect(p.fontSize, 21.0);
+    expect(p.lineHeight, 1.75);
+    expect(p.theme, 'apple_premium');
+    expect(p.fontFamily, 'serif');
     expect(p.marginWidth, 20);
     expect(p.direction, 'ltr');
     expect(p.background, 'black');

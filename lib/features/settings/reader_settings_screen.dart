@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../l10n/l10n.dart';
 import '../../core/ui/settings_widgets.dart';
+import '../reader/novel_reader_screen.dart';
 import '../reader/reader_chrome.dart';
 import '../reader/tts_highlight_box.dart';
 import 'tap_zones_screen.dart';
@@ -62,8 +63,8 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     ('landscape', 'Landscape'),
   ];
   static const List<(String, String)> _fontOptions = [
-    ('inter', 'Inter'),
     ('serif', 'Serif'),
+    ('inter', 'Inter'),
     ('system', 'System'),
   ];
   static const List<(String, String)> _textDirectionOptions = [
@@ -72,11 +73,19 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     ('rtl', 'Right to left'),
   ];
   static const List<(String, String)> _themeOptions = [
+    ('apple_premium', 'Apple Premium'),
+    ('luxury_cinematic', 'Luxury Cinematic'),
+    ('bold_editorial', 'Bold Editorial'),
+    ('signature_fusion', 'Signature Fusion'),
     ('dark', 'Dark'),
     ('black', 'Black'),
     ('sepia', 'Sepia'),
     ('gray', 'Gray'),
     ('paper', 'Paper'),
+  ];
+  static const List<(String, String)> _highlightStyleOptions = [
+    ('wash', 'Wash'),
+    ('underline', 'Underline'),
   ];
 
   String _labelOf(List<(String, String)> options, String value) {
@@ -84,6 +93,132 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
       if (v == value) return l;
     }
     return value;
+  }
+
+  Widget _themePickerRow(ReaderPrefs prefs) {
+    final current = prefs.theme;
+    final theme = readerTheme(current);
+    final accent = theme.accent ?? AppColors.accent;
+    return SettingsTile(
+      icon: Icons.style_outlined,
+      title: context.l10n.theme,
+      onTap: () => _openThemePicker(prefs),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: theme.bg,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: accent.withValues(alpha: 0.8),
+                width: 1.5,
+              ),
+            ),
+            child: Center(
+              child: Text(
+                'A',
+                style: TextStyle(
+                  color: theme.text,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: (current == 'apple_premium' || current == 'bold_editorial') ? 'serif' : null,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            readerThemeName(current),
+            style: AppText.caption.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(width: 6),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: AppColors.textTertiary,
+            size: 20,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openThemePicker(ReaderPrefs prefs) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.textTertiary.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(context.l10n.theme, style: AppText.headline),
+                ),
+              ),
+              const Divider(color: AppColors.hairline, height: 1),
+              for (final t in availableReaderThemes) () {
+                final theme = readerTheme(t);
+                final selected = t == prefs.theme;
+                return ListTile(
+                  leading: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: theme.bg,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected
+                            ? (theme.accent ?? AppColors.accent)
+                            : Colors.white.withValues(alpha: 0.2),
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Aa',
+                        style: TextStyle(
+                          color: theme.text,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: (t == 'apple_premium' || t == 'bold_editorial') ? 'serif' : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                  title: Text(readerThemeName(t), style: AppText.body),
+                  trailing: selected
+                      ? Icon(Icons.check_rounded, color: AppColors.accent)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, t),
+                );
+              }(),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await prefs.setTheme(picked);
+    if (mounted) setState(() {});
   }
 
   /// A row that shows its current value on the right and opens a small
@@ -346,21 +481,16 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = _prefs;
+    final bgFloor = bgOpacityFloor(readerTheme(prefs.theme));
+    final bgOpacity = prefs.novelBgOpacity.clamp(bgFloor, 1.0);
+
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: settingsAppBar(context.l10n.reader),
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 28),
         children: [
-          // Novel-only build: this section used to be headed "Manga" and held
-          // the page-image prefs (fit mode, page background, colour filter,
-          // orientation lock, double-page landscape, crop borders, page
-          // preload) alongside the two the novel reader also reads. Only those
-          // two survive here; the novel section below is where every other
-          // reading pref now lives. The header becomes the generic "Reading"
-          // (the same word the Settings category uses for this page) because it
-          // no longer describes a page-image reader — and NOT `l10n.reader`,
-          // which would print "READER" directly under the app bar's "Reader".
+          // 1. Reading & Comfort Defaults
           SettingsSectionLabel(
             kNovelOnly ? context.l10n.settingsSectionReading : context.l10n.modeManga,
             first: true,
@@ -454,6 +584,8 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
               ),
             ],
           ),
+
+          // 2. Gestures
           SettingsSectionLabel(context.l10n.gestures),
           SettingsCard(
             children: [
@@ -467,9 +599,37 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                   ),
                 ),
               ),
+              _toggleRow(
+                icon: Icons.swipe_vertical_rounded,
+                title: context.l10n.pullToChangeChapter,
+                value: prefs.overscrollChapter,
+                onChanged: (v) async {
+                  await prefs.setOverscrollChapter(v);
+                  if (mounted) setState(() {});
+                },
+              ),
             ],
           ),
+
+          // 3. Novel Theme & Style
           SettingsSectionLabel(context.l10n.modeNovel),
+          SettingsCard(
+            children: [
+              _themePickerRow(prefs),
+              _sliderRow(
+                icon: Icons.brightness_2_outlined,
+                title: context.l10n.background,
+                value: bgOpacity,
+                min: bgFloor,
+                max: 1.0,
+                format: (v) => '${(v * 100).round()}%',
+                onChangeEnd: prefs.setNovelBgOpacity,
+              ),
+            ],
+          ),
+
+          // 4. Typography
+          SettingsSectionLabel('Typography'),
           SettingsCard(
             children: [
               _pickerRow(
@@ -479,15 +639,6 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 current: prefs.fontFamily,
                 onPicked: prefs.setFontFamily,
               ),
-              _pickerRow(
-                icon: Icons.style_outlined,
-                title: context.l10n.theme,
-                options: _themeOptions,
-                current: prefs.theme,
-                onPicked: prefs.setTheme,
-              ),
-              _highlightColourRow(prefs),
-              _highlightTextColourRow(prefs),
               _sliderRow(
                 icon: Icons.format_size_rounded,
                 title: context.l10n.fontSize,
@@ -507,13 +658,22 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 onChangeEnd: prefs.setLineHeight,
               ),
               _sliderRow(
-                icon: Icons.format_indent_increase_rounded,
-                title: context.l10n.margin,
-                value: prefs.marginWidth,
+                icon: Icons.text_fields_rounded,
+                title: context.l10n.letterSpacing,
+                value: prefs.letterSpacing,
+                min: -0.5,
+                max: 3.0,
+                format: (v) => v.toStringAsFixed(1),
+                onChangeEnd: prefs.setLetterSpacing,
+              ),
+              _sliderRow(
+                icon: Icons.space_bar_rounded,
+                title: context.l10n.wordSpacing,
+                value: prefs.wordSpacing,
                 min: 0,
-                max: 48,
-                format: (v) => '${v.round()}',
-                onChangeEnd: prefs.setMarginWidth,
+                max: 10.0,
+                format: (v) => v.toStringAsFixed(1),
+                onChangeEnd: prefs.setWordSpacing,
               ),
               _toggleRow(
                 icon: Icons.format_align_justify_rounded,
@@ -531,15 +691,13 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 current: prefs.textDirection,
                 onPicked: prefs.setTextDirection,
               ),
-              _sliderRow(
-                icon: Icons.view_stream_outlined,
-                title: context.l10n.paragraphSpacing,
-                value: prefs.paragraphSpacing,
-                min: 0,
-                max: 24,
-                format: (v) => '${v.round()}',
-                onChangeEnd: prefs.setParagraphSpacing,
-              ),
+            ],
+          ),
+
+          // 5. Page & Layout
+          SettingsSectionLabel('Page & layout'),
+          SettingsCard(
+            children: [
               _toggleRow(
                 icon: Icons.auto_stories_outlined,
                 title: context.l10n.paginated,
@@ -550,28 +708,57 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
+              _sliderRow(
+                icon: Icons.format_indent_increase_rounded,
+                title: context.l10n.margin,
+                value: prefs.marginWidth,
+                min: 0,
+                max: 48,
+                format: (v) => '${v.round()}',
+                onChangeEnd: prefs.setMarginWidth,
+              ),
+              _sliderRow(
+                icon: Icons.view_stream_outlined,
+                title: context.l10n.paragraphSpacing,
+                value: prefs.paragraphSpacing,
+                min: 0,
+                max: 24,
+                format: (v) => '${v.round()}',
+                onChangeEnd: prefs.setParagraphSpacing,
+              ),
+            ],
+          ),
+
+          // 6. Read-Aloud & TTS
+          SettingsSectionLabel('Read-aloud & TTS'),
+          SettingsCard(
+            children: [
+              _pickerRow(
+                icon: Icons.border_color_rounded,
+                title: 'Highlight style',
+                options: _highlightStyleOptions,
+                current: prefs.highlightStyle,
+                onPicked: prefs.setHighlightStyle,
+              ),
               _toggleRow(
-                icon: Icons.screen_lock_portrait_outlined,
-                title: context.l10n.keepScreenOn,
-                value: prefs.keepScreenOn,
+                icon: Icons.my_location_rounded,
+                title: 'Follow narration',
+                subtitle: 'Auto-scrolls the page to the sentence being spoken',
+                value: prefs.novelFollowNarration,
                 onChanged: (v) async {
-                  await prefs.setKeepScreenOn(v);
+                  await prefs.setNovelFollowNarration(v);
                   if (mounted) setState(() {});
                 },
               ),
-              _toggleRow(
-                icon: Icons.fullscreen_rounded,
-                title: context.l10n.readerFullscreen,
-                value: prefs.fullscreen,
-                onChanged: (v) async {
-                  await prefs.setFullscreen(v);
-                  if (mounted) setState(() {});
-                },
-              ),
-              // Its own screen rather than another row: a rule set is a list,
-              // and a settings page of switches cannot show a list. It is also
-              // the one pref here that deletes prose, so every rule needs to be
-              // readable before it runs and removable after it has.
+              _highlightColourRow(prefs),
+              _highlightTextColourRow(prefs),
+            ],
+          ),
+
+          // 7. Content Cleanup
+          SettingsSectionLabel('Content cleanup'),
+          SettingsCard(
+            children: [
               SettingsTile(
                 icon: Icons.cleaning_services_outlined,
                 title: 'Regex text cleanup',

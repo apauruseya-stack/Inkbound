@@ -249,5 +249,14 @@ void main() {
       final text = NovelTextLayout(tokenizeNovelHtml(filterNovelHtml(html, engine))).text;
       expect(text.trim(), 'Stay with me.');
     });
+
+    test('strips zero-width evasion characters so obfuscated ads are caught', () {
+      // "p​a​t​r​e​o​n" with zero-width spaces (\u200B) between letters
+      const html = '<p>Story line.</p><p>Please support me on p\u200Ba\u200Bt\u200Br\u200Be\u200Bo\u200Bn!</p><p>Next line.</p>';
+      final text = NovelTextLayout(tokenizeNovelHtml(filterNovelHtml(html, builtins))).text;
+      expect(text, contains('Story line.'));
+      expect(text, contains('Next line.'));
+      expect(text, isNot(contains('patreon')));
+    });
   });
 }

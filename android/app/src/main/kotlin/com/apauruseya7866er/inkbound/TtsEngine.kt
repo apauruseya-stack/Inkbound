@@ -96,6 +96,12 @@ object TtsEngine {
         fun onCompleted()
 
         fun onStopped()
+
+        /** Called when a character range within [sentenceIndex] starts speaking. */
+        fun onRangeStart(sentenceIndex: Int, start: Int, end: Int) {}
+
+        /** Called when the user confirms the "Are you still reading?" bedtime prompt. */
+        fun onStillReadingConfirmed() {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -408,6 +414,10 @@ object TtsEngine {
 
     fun totalSentences(): Int = units.size
 
+    fun confirmStillReading() {
+        listener?.onStillReadingConfirmed()
+    }
+
     private fun finish() {
         // Logged because "auto-advance does nothing" has two very different
         // causes that look identical from the UI: the engine never got here, or
@@ -437,6 +447,14 @@ object TtsEngine {
             advance(id.index)
         }
 
+        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+            val id = decode(utteranceId) ?: return
+            if (id.generation != generation) return
+            if (id.kind == KIND_SENTENCE) {
+                listener?.onRangeStart(id.index, start, end)
+            }
+        }
+
         @Deprecated("Kept for engines that only report the single-argument form")
         override fun onError(utteranceId: String?) = onError(utteranceId, TextToSpeech.ERROR)
 
@@ -448,6 +466,20 @@ object TtsEngine {
             // utterance, so without this the queue would stop refilling and
             // speech would die mid-chapter instead of skipping one sentence.
             Log.w(TAG, "utterance ${id.index} failed: $errorCode")
+            if (errorCode == TextToSpeech.ERROR_NETWORK || errorCode == TextToSpeech.ERROR_NETWORK_TIMEOUT) {
+                if (pendingVoice != null) {
+                    Log.w(TAG, "Network voice failed ($errorCode); falling back to default voice")
+                    pendingVoice = null
+                    val engine = tts
+                    if (engine != null) {
+                        try {
+                            engine.defaultVoice?.let { engine.setVoice(it) }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to set default voice: ${e.message}")
+                        }
+                    }
+                }
+            }
             listener?.onError(id.index, errorCode)
             advance(id.index)
         }

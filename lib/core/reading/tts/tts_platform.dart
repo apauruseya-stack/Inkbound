@@ -161,6 +161,28 @@ class TtsStopped extends TtsEngineEvent {
   const TtsStopped();
 }
 
+/// A character range within the current sentence began speaking.
+class TtsRangeStart extends TtsEngineEvent {
+  const TtsRangeStart({
+    required this.sentenceIndex,
+    required this.start,
+    required this.end,
+  });
+
+  final int sentenceIndex;
+  final int start;
+  final int end;
+
+  @override
+  String toString() =>
+      'TtsRangeStart(sentence: $sentenceIndex, range: $start..$end)';
+}
+
+/// The user confirmed they are still reading from the notification or UI prompt.
+class TtsStillReadingConfirmed extends TtsEngineEvent {
+  const TtsStillReadingConfirmed();
+}
+
 /// The platform speech engine.
 ///
 /// An interface so the controller and the UI can be tested without a device:
@@ -236,4 +258,7 @@ abstract class TtsPlatform {
 
   /// Whether the foreground service is currently running.
   Future<bool> serviceRunning();
+
+  /// Prompts or dismisses the "Are you still reading?" bedtime check on the service notification.
+  Future<void> setStillReadingPrompt(bool prompt) => Future.value();
 }

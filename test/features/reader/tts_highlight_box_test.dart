@@ -591,4 +591,60 @@ void main() {
       expect(pageSliceFor(pages, 0, 3, 3), isNull);
     });
   });
+
+  group('past text styling (greyed out read lines)', () {
+    const dimGrey = Color(0xFFA1A1AA);
+    const normalWhite = Color(0xFFF5F5F7);
+    const activeColor = Color(0xFFFFFFFF);
+
+    testWidgets('styles read characters before active sentence with pastTextColor', (tester) async {
+      const text = 'First line read. Second line active. Third line upcoming.';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TtsHighlightText(
+              span: _span(text, colour: normalWhite),
+              textAlign: TextAlign.start,
+              pageBackground: const Color(0xFF101014),
+              choice: ttsHighlightChoiceFor('blue'),
+              textChoice: const TtsHighlightTextChoice(id: 'white', label: 'White', color: activeColor),
+              rangeStart: 17,
+              rangeEnd: 36,
+              pastTextColor: dimGrey,
+            ),
+          ),
+        ),
+      );
+
+      final textWidget = tester.widget<Text>(find.byType(Text));
+      final rootSpan = textWidget.textSpan as TextSpan;
+      final colours = _coloursIn(rootSpan);
+      expect(colours, contains(dimGrey));
+      expect(colours, contains(activeColor));
+    });
+
+    testWidgets('styles entire block with pastTextColor when isPast is true', (tester) async {
+      const text = 'This whole block was read already.';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TtsHighlightText(
+              span: _span(text, colour: normalWhite),
+              textAlign: TextAlign.start,
+              pageBackground: const Color(0xFF101014),
+              choice: ttsHighlightChoiceFor('blue'),
+              isPast: true,
+              pastTextColor: dimGrey,
+            ),
+          ),
+        ),
+      );
+
+      final textWidget = tester.widget<Text>(find.byType(Text));
+      final rootSpan = textWidget.textSpan as TextSpan;
+      final colours = _coloursIn(rootSpan);
+      expect(colours, contains(dimGrey));
+      expect(colours, isNot(contains(normalWhite)));
+    });
+  });
 }

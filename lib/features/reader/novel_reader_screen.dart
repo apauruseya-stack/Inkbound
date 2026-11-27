@@ -362,8 +362,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     // reading to the end of a chapter, swiping the app away and coming back
     // tomorrow reopened it at the top, which is the whole complaint.
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
       _flushProgress();
+      unawaited(_tts?.flushPosition() ?? Future<void>.value());
     }
   }
 
@@ -905,7 +908,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
   /// the coordinator treats it as the end of the session rather than sitting in
   /// a speaking state with nothing queued.
   Future<bool> _navigateForTts() async {
-    final target = _index + 1;
+    final target = _nextIndex ?? (_index + 1);
     _ttsAutoAdvancing = true;
     try {
       final ok = await _changeChapter(target);
@@ -1091,6 +1094,12 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
       ],
       chapterTitles: [for (final c in _chapters) c.title],
       currentChapter: _index,
+      currentChapterProvider: () => _index,
+      chapterLabelsProvider: () => [
+        for (var i = 0; i < _chapters.length; i++)
+          chapterNumberLabel(_chapters, i),
+      ],
+      chapterTitlesProvider: () => [for (final c in _chapters) c.title],
       onSelectChapter: (i) => _skipChapter(i),
       // Long-press on the cover, so the bar stays the seven the design asks
       // for. Pushed on top of the player rather than replacing it: closing the
@@ -1529,6 +1538,72 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                 ),
               ),
             ),
+          if (_tts != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 50,
+              left: 20,
+              right: 20,
+              child: BlocBuilder<TtsCubit, TtsState>(
+                bloc: _tts,
+                buildWhen: (prev, curr) =>
+                    prev.stillReadingPrompt != curr.stillReadingPrompt,
+                builder: (context, ttsState) {
+                  if (!ttsState.stillReadingPrompt) return const SizedBox.shrink();
+                  return Material(
+                    elevation: 6,
+                    borderRadius: BorderRadius.circular(16),
+                    color: AppColors.surface,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.accent, width: 1.5),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.bedtime, color: AppColors.accent, size: 24),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Are you still reading?',
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Autoplay will pause soon',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.accent,
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: _tts!.confirmStillReading,
+                            child: const Text('Yes', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           if (prefs.autoScrollButton)
             ReaderAutoScrollButton(
               autoScroll: _autoScroll,
@@ -1683,7 +1758,10 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     return BlocBuilder<TtsCubit, TtsState>(
       bloc: tts,
       buildWhen: (a, b) =>
-          a.currentIndex != b.currentIndex || a.isActive != b.isActive,
+          a.currentIndex != b.currentIndex ||
+          a.isActive != b.isActive ||
+          a.wordStart != b.wordStart ||
+          a.wordEnd != b.wordEnd,
       builder: (context, state) {
         // The range comes from the sentence the cubit is actually speaking — the
         // same object the player's panel quotes — rather than from this screen's
@@ -1694,12 +1772,28 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
         // reading: a highlight that stops mid-sentence and looks broken.
         final view = state.currentSentence;
         final speaking = state.isActive && view != null && view.isHighlightable;
+        final layout = _scrollLayout;
+        bool isPast = false;
+        int? pastEnd;
+        if (state.isActive && view != null && layout != null && blockIndex < layout.blocks.length) {
+          final block = layout.blocks[blockIndex];
+          if (block.end <= view.start) {
+            isPast = true;
+          } else if (block.start < view.start) {
+            pastEnd = view.start - block.start;
+          }
+        }
         return _scrollBlockText(
           blockIndex,
           base,
           prefs,
           highlightStart: speaking ? view.start : null,
           highlightEnd: speaking ? view.end : null,
+          wordStart: speaking ? state.wordStart : null,
+          wordEnd: speaking ? state.wordEnd : null,
+          pastTextColor: state.isActive ? _readerTheme(prefs.theme).dimColor : null,
+          isPast: isPast,
+          pastEnd: pastEnd,
         );
       },
     );
@@ -1711,6 +1805,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     ReaderPrefs prefs, {
     int? highlightStart,
     int? highlightEnd,
+    int? wordStart,
+    int? wordEnd,
+    Color? pastTextColor,
+    bool isPast = false,
+    int? pastEnd,
   }) {
     final layout = _scrollLayout;
     if (layout == null) return const SizedBox.shrink();
@@ -1730,8 +1829,16 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
         pageBackground: _readerTheme(prefs.theme).bg,
         choice: ttsHighlightChoiceFor(prefs.highlightColor),
         textChoice: ttsHighlightTextChoiceFor(prefs.highlightTextColor),
+        style: prefs.highlightStyle == 'underline'
+            ? TtsHighlightStyle.underline
+            : TtsHighlightStyle.wash,
         rangeStart: slice?.from,
         rangeEnd: slice?.to,
+        wordStart: wordStart,
+        wordEnd: wordEnd,
+        pastTextColor: pastTextColor,
+        isPast: isPast,
+        pastEnd: pastEnd,
       ),
     );
   }
@@ -1865,10 +1972,9 @@ void _maybeFollowTtsScroll(TtsState state) {
   /// How far the sentence may drift from [_ttsFollowAnchor] before the page
   /// moves, as a fraction of the viewport.
   ///
-  /// A dead zone on purpose. Without one, every sentence re-centres the page and
-  /// a paragraph of short lines turns into constant scrolling; with it, the view
-  /// moves in calm steps and stays put while the reading position is comfortable.
-  static const double _ttsFollowTolerance = 0.05;
+  /// A calm reading dead zone. A tolerance of 0.22 keeps the spoken sentence
+  /// comfortably within the middle reading band of the viewport.
+  static const double _ttsFollowTolerance = 0.22;
 
   /// How long the reader's own scroll suppresses the follow, in milliseconds.
   static const int _ttsScrollGraceMs = 4000;
@@ -1921,14 +2027,27 @@ void _maybeFollowTtsScroll(TtsState state) {
     ReaderPrefs prefs, {
     int? rangeStart,
     int? rangeEnd,
+    int? wordStart,
+    int? wordEnd,
+    Color? pastTextColor,
+    bool isPast = false,
+    int? pastEnd,
   }) => TtsHighlightText(
     span: page,
     textAlign: prefs.textAlignJustify ? TextAlign.justify : TextAlign.start,
     pageBackground: _readerTheme(prefs.theme).bg,
     choice: ttsHighlightChoiceFor(prefs.highlightColor),
-        textChoice: ttsHighlightTextChoiceFor(prefs.highlightTextColor),
+    textChoice: ttsHighlightTextChoiceFor(prefs.highlightTextColor),
+    style: prefs.highlightStyle == 'underline'
+        ? TtsHighlightStyle.underline
+        : TtsHighlightStyle.wash,
     rangeStart: rangeStart,
     rangeEnd: rangeEnd,
+    wordStart: wordStart,
+    wordEnd: wordEnd,
+    pastTextColor: pastTextColor,
+    isPast: isPast,
+    pastEnd: pastEnd,
   );
 
   /// The slice of the page currently on screen that the spoken sentence covers.
@@ -2368,7 +2487,9 @@ void _maybeFollowTtsScroll(TtsState state) {
                               bloc: _tts,
                               buildWhen: (a, b) =>
                                   a.currentIndex != b.currentIndex ||
-                                  a.isActive != b.isActive,
+                                  a.isActive != b.isActive ||
+                                  a.wordStart != b.wordStart ||
+                                  a.wordEnd != b.wordEnd,
                               builder: (context, ttsState) {
                                 // Called from the builder, not from a listener,
                                 // so it is already scheduled to run after the
@@ -2379,11 +2500,34 @@ void _maybeFollowTtsScroll(TtsState state) {
                                   index,
                                   ttsState,
                                 );
+                                final view = ttsState.currentSentence;
+                                bool isPast = false;
+                                int? pastEnd;
+                                if (ttsState.isActive && view != null) {
+                                  var pageStart = 0;
+                                  for (var i = 0; i < index; i++) {
+                                    pageStart += pages[i].toPlainText().length;
+                                  }
+                                  final pageLen = pages[index].toPlainText().length;
+                                  final pageEnd = pageStart + pageLen;
+                                  if (pageEnd <= view.start) {
+                                    isPast = true;
+                                  } else if (pageStart < view.start) {
+                                    pastEnd = (view.start - pageStart).clamp(0, pageLen);
+                                  }
+                                }
                                 return _pageText(
                                   pages[index],
                                   prefs,
                                   rangeStart: slice?.from,
                                   rangeEnd: slice?.to,
+                                  wordStart: slice != null ? ttsState.wordStart : null,
+                                  wordEnd: slice != null ? ttsState.wordEnd : null,
+                                  pastTextColor: ttsState.isActive
+                                      ? _readerTheme(prefs.theme).dimColor
+                                      : null,
+                                  isPast: isPast,
+                                  pastEnd: pastEnd,
                                 );
                               },
                             ),
@@ -2946,7 +3090,7 @@ void _maybeFollowTtsScroll(TtsState state) {
           }
 
           final fontOptions = <({String value, String label})>[
-            for (final f in const ['inter', 'serif', 'system'])
+            for (final f in const ['serif', 'inter', 'system'])
               (value: f, label: _fontLabel(f)),
           ];
           final alignmentOptions = <({String value, String label})>[
@@ -2994,7 +3138,49 @@ void _maybeFollowTtsScroll(TtsState state) {
                           context.l10n.readerSettings,
                           style: AppText.headline,
                         ),
-                        readerSheetSection('Text'),
+                        // 1. Theme & Appearance
+                        readerSheetSection(context.l10n.theme),
+                        readerSheetGroup([
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 10,
+                            ),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 12,
+                              alignment: WrapAlignment.start,
+                              children: [
+                                for (final t in availableReaderThemes)
+                                  _themeSwatch(
+                                    t,
+                                    prefs.theme == t,
+                                    () => apply(() => prefs.setTheme(t)),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          readerSheetRow(
+                            icon: Icons.brightness_2_outlined,
+                            label: context.l10n.background,
+                            trailing: Text(
+                              '${(bgOpacity * 100).round()}%',
+                              style: AppText.caption.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            child: Slider(
+                              value: bgOpacity,
+                              min: bgFloor,
+                              max: 1,
+                              activeColor: AppColors.accent,
+                              onChanged: (v) =>
+                                  apply(() => prefs.setNovelBgOpacity(v)),
+                            ),
+                          ),
+                        ]),
+                        // 2. Typography
+                        readerSheetSection(context.l10n.font),
                         readerSheetGroup([
                           readerSheetRow(
                             icon: Icons.text_fields_rounded,
@@ -3089,33 +3275,10 @@ void _maybeFollowTtsScroll(TtsState state) {
                                   apply(() => prefs.setTextDirection(v)),
                             ),
                           ),
-                          readerSheetRow(
-                            icon: Icons.view_stream_outlined,
-                            label: context.l10n.paragraphSpacing,
-                            child: Slider(
-                              value: prefs.paragraphSpacing.clamp(0, 24),
-                              min: 0,
-                              max: 24,
-                              activeColor: AppColors.accent,
-                              onChanged: (v) =>
-                                  apply(() => prefs.setParagraphSpacing(v)),
-                            ),
-                          ),
                         ]),
-                        readerSheetSection('Page'),
+                        // 3. Page & Layout
+                        readerSheetSection('Page & layout'),
                         readerSheetGroup([
-                          readerSheetRow(
-                            icon: Icons.format_indent_increase_rounded,
-                            label: context.l10n.margin,
-                            child: Slider(
-                              value: prefs.marginWidth.clamp(0, 48),
-                              min: 0,
-                              max: 48,
-                              activeColor: AppColors.accent,
-                              onChanged: (v) =>
-                                  apply(() => prefs.setMarginWidth(v)),
-                            ),
-                          ),
                           readerSheetRow(
                             icon: Icons.menu_book_rounded,
                             label: context.l10n.paginated,
@@ -3142,60 +3305,45 @@ void _maybeFollowTtsScroll(TtsState state) {
                               }),
                             ),
                           ),
-                        ]),
-                        readerSheetSection(context.l10n.theme),
-                        readerSheetGroup([
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 10,
-                              horizontal: 12,
-                            ),
-                            child: Wrap(
-                              spacing: 12,
-                              runSpacing: 10,
-                              children: [
-                                for (final t in const [
-                                  'dark',
-                                  'black',
-                                  'sepia',
-                                  'gray',
-                                  'paper',
-                                ])
-                                  _themeSwatch(
-                                    t,
-                                    prefs.theme == t,
-                                    () => apply(() => prefs.setTheme(t)),
-                                  ),
-                              ],
+                          readerSheetRow(
+                            icon: Icons.format_indent_increase_rounded,
+                            label: context.l10n.margin,
+                            child: Slider(
+                              value: prefs.marginWidth.clamp(0, 48),
+                              min: 0,
+                              max: 48,
+                              activeColor: AppColors.accent,
+                              onChanged: (v) =>
+                                  apply(() => prefs.setMarginWidth(v)),
                             ),
                           ),
                           readerSheetRow(
-                            icon: Icons.brightness_2_outlined,
-                            label: context.l10n.background,
-                            trailing: Text(
-                              '${(bgOpacity * 100).round()}%',
-                              style: AppText.caption.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
+                            icon: Icons.view_stream_outlined,
+                            label: context.l10n.paragraphSpacing,
                             child: Slider(
-                              value: bgOpacity,
-                              min: bgFloor,
-                              max: 1,
+                              value: prefs.paragraphSpacing.clamp(0, 24),
+                              min: 0,
+                              max: 24,
                               activeColor: AppColors.accent,
                               onChanged: (v) =>
-                                  apply(() => prefs.setNovelBgOpacity(v)),
+                                  apply(() => prefs.setParagraphSpacing(v)),
+                            ),
+                          ),
+                          readerSheetRow(
+                            icon: Icons.swipe_vertical_rounded,
+                            label: context.l10n.pullToChangeChapter,
+                            trailing: Switch(
+                              value: prefs.overscrollChapter,
+                              activeThumbColor: AppColors.accent,
+                              onChanged: (v) =>
+                                  apply(() => prefs.setOverscrollChapter(v)),
                             ),
                           ),
                         ]),
-                        readerSheetSection('Navigation'),
-                        readerSheetGroup([
-                          // Read-aloud. Reachable from here as well as from the
-                          // player's own gear, because the settings sheet is
-                          // where someone goes to find a feature the reader has
-                          // not started yet — the panel is behind a tap on the
-                          // bottom bar, which a new reader has no reason to try.
-                          if (_tts != null) ...[
+                        // 4. Read-Aloud & TTS
+                        if (_tts != null) ...[
+                          readerSheetSection('Read-aloud & TTS'),
+                          readerSheetGroup([
                             readerSheetRow(
                               icon: _tts!.state.isSpeaking
                                   ? Icons.stop_rounded
@@ -3219,7 +3367,7 @@ void _maybeFollowTtsScroll(TtsState state) {
                             ),
                             readerSheetRow(
                               icon: Icons.tune_rounded,
-                              label: 'Read-aloud settings',
+                              label: 'Audiobook player & voice',
                               trailing: Icon(
                                 Icons.chevron_right_rounded,
                                 color: AppColors.textSecondary,
@@ -3230,13 +3378,6 @@ void _maybeFollowTtsScroll(TtsState state) {
                                 _openTtsSheet();
                               },
                             ),
-                            // Whether the page follows the voice in scrolling
-                            // mode. Beside the other read-aloud rows because it
-                            // is a read-aloud behaviour, and next to Auto-scroll
-                            // because they look like the same feature and are
-                            // not: this one moves the page to the sentence
-                            // being spoken, the other creeps the page down on a
-                            // timer.
                             readerSheetRow(
                               icon: Icons.my_location_rounded,
                               label: 'Follow narration',
@@ -3248,11 +3389,20 @@ void _maybeFollowTtsScroll(TtsState state) {
                                 ),
                               ),
                             ),
-                            // How the spoken sentence is marked. In the read-aloud
-                            // group because it only exists while read-aloud is
-                            // available at all, and beside "Follow narration"
-                            // because both are about watching the voice rather
-                            // than about the page's shape.
+                            readerSheetRow(
+                              icon: Icons.border_color_rounded,
+                              label: 'Highlight style',
+                              child: ReaderSegmentedControl(
+                                options: const [
+                                  (value: 'wash', label: 'Wash'),
+                                  (value: 'underline', label: 'Underline'),
+                                ],
+                                selected: prefs.highlightStyle,
+                                onSelect: (v) => apply(
+                                  () => prefs.setHighlightStyle(v),
+                                ),
+                              ),
+                            ),
                             readerSheetRow(
                               icon: Icons.format_color_fill_rounded,
                               label: context.l10n.highlightColor,
@@ -3285,10 +3435,6 @@ void _maybeFollowTtsScroll(TtsState state) {
                                   for (final choice
                                       in ttsHighlightTextPalette)
                                     ReaderColourDot(
-                                      // No colour means "leave the words
-                                      // alone", so the dot is struck through
-                                      // rather than tinted with something that
-                                      // would read as a selection.
                                       color: choice.color ??
                                           AppColors.textSecondary
                                               .withValues(alpha: 0.25),
@@ -3305,7 +3451,11 @@ void _maybeFollowTtsScroll(TtsState state) {
                                 ],
                               ),
                             ),
-                          ],
+                          ]),
+                        ],
+                        // 5. Comfort & Gestures
+                        readerSheetSection('Comfort & gestures'),
+                        readerSheetGroup([
                           readerSheetRow(
                             icon: Icons.play_circle_outline_rounded,
                             label: context.l10n.autoScroll,
@@ -3319,19 +3469,6 @@ void _maybeFollowTtsScroll(TtsState state) {
                               _openAutoScrollSheet();
                             },
                           ),
-                          readerSheetRow(
-                            icon: Icons.swipe_vertical_rounded,
-                            label: context.l10n.pullToChangeChapter,
-                            trailing: Switch(
-                              value: prefs.overscrollChapter,
-                              activeThumbColor: AppColors.accent,
-                              onChanged: (v) =>
-                                  apply(() => prefs.setOverscrollChapter(v)),
-                            ),
-                          ),
-                        ]),
-                        readerSheetSection('Comfort'),
-                        readerSheetGroup([
                           readerSheetRow(
                             icon: Icons.visibility_outlined,
                             label: context.l10n.keepScreenOn,
@@ -3376,73 +3513,225 @@ void _maybeFollowTtsScroll(TtsState state) {
   };
 
   Widget _themeSwatch(String id, bool selected, VoidCallback onTap) {
-    final theme = _readerTheme(id);
+    final theme = readerTheme(id);
+    final accent = theme.accent ?? AppColors.accent;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: theme.bg,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected
-                ? AppColors.accent
-                : Colors.white.withValues(alpha: 0.16),
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            'A',
-            style: TextStyle(color: theme.text, fontWeight: FontWeight.w600),
-          ),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 58,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: theme.bg,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? accent
+                      : Colors.white.withValues(alpha: 0.18),
+                  width: selected ? 2.5 : 1,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Center(
+                child: Text(
+                  'Aa',
+                  style: TextStyle(
+                    color: theme.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontFamily:
+                        (id == 'apple_premium' || id == 'bold_editorial')
+                            ? 'serif'
+                            : null,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              readerThemeShortName(id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppText.caption.copyWith(
+                color: selected
+                    ? AppColors.textPrimary
+                    : AppColors.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                fontSize: 11,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _ReaderTheme {
-  const _ReaderTheme(this.bg, this.text);
+class ReaderTheme {
+  const ReaderTheme(
+    this.bg,
+    this.text, {
+    this.dim,
+    this.panel,
+    this.line,
+    this.hl,
+    this.accent,
+  });
   final Color bg;
   final Color text;
+  final Color? dim;
+  final Color? panel;
+  final Color? line;
+  final Color? hl;
+  final Color? accent;
+
+  Color get dimColor => dim ?? text.withValues(alpha: 0.45);
 }
+
+typedef _ReaderTheme = ReaderTheme;
 
 /// The theme's page colour blended toward black by the `novelBgOpacity` pref.
 /// At 1.0 (the default) this hands back the theme colour untouched. Blending
 /// rather than an alpha so the page stays opaque — a translucent Scaffold would
 /// show the route underneath.
-Color _dimmedBg(_ReaderTheme theme, double opacity) => Color.lerp(
+Color dimmedBg(ReaderTheme theme, double opacity) => Color.lerp(
   Colors.black,
   theme.bg,
-  opacity.clamp(_bgOpacityFloor(theme), 1.0),
+  opacity.clamp(bgOpacityFloor(theme), 1.0),
 )!;
+
+Color _dimmedBg(ReaderTheme theme, double opacity) => dimmedBg(theme, opacity);
 
 /// How far down a theme may be dimmed. A light theme's text is dark, so taking
 /// its page to black would leave the text unreadable — those stop at 0.75,
 /// which still clears WCAG AA on sepia (~4.9:1).
-double _bgOpacityFloor(_ReaderTheme theme) =>
+double bgOpacityFloor(ReaderTheme theme) =>
     theme.bg.computeLuminance() > 0.5 ? 0.75 : 0.0;
 
-_ReaderTheme _readerTheme(String theme) {
+double _bgOpacityFloor(ReaderTheme theme) => bgOpacityFloor(theme);
+
+const availableReaderThemes = [
+  'apple_premium',
+  'luxury_cinematic',
+  'bold_editorial',
+  'signature_fusion',
+  'dark',
+  'black',
+  'sepia',
+  'gray',
+  'paper',
+];
+
+String readerThemeName(String key) => switch (key) {
+  'apple_premium' => 'Apple Premium',
+  'luxury_cinematic' => 'Luxury Cinematic',
+  'bold_editorial' => 'Bold Editorial',
+  'signature_fusion' => 'Signature Fusion',
+  'dark' => 'Dark',
+  'black' => 'Black',
+  'sepia' => 'Sepia',
+  'gray' => 'Gray',
+  'paper' => 'Paper',
+  _ => key,
+};
+
+String readerThemeShortName(String key) => switch (key) {
+  'apple_premium' => 'Apple',
+  'luxury_cinematic' => 'Cinematic',
+  'bold_editorial' => 'Editorial',
+  'signature_fusion' => 'Fusion',
+  'dark' => 'Dark',
+  'black' => 'Black',
+  'sepia' => 'Sepia',
+  'gray' => 'Gray',
+  'paper' => 'Paper',
+  _ => key,
+};
+
+ReaderTheme readerTheme(String theme) {
   switch (theme) {
+    case 'apple_premium':
+      return const ReaderTheme(
+        Color(0xFF101014),
+        Color(0xFFF5F5F7),
+        dim: Color(0xFFA1A1AA),
+        panel: Color(0xFF1D1D22),
+        line: Color(0xFF38383F),
+        hl: Color(0xFF303038),
+        accent: Color(0xFFF5F5F7),
+      );
+    case 'luxury_cinematic':
+      return const ReaderTheme(
+        Color(0xFF080608),
+        Color(0xFFF5EEE9),
+        dim: Color(0xFFB39BA2),
+        panel: Color(0xFF1B1218),
+        line: Color(0xFF45303A),
+        hl: Color(0xFF30202A),
+        accent: Color(0xFFE96B70),
+      );
+    case 'bold_editorial':
+      return const ReaderTheme(
+        Color(0xFF09090B),
+        Color(0xFFFFF8F5),
+        dim: Color(0xFFB3A5A6),
+        panel: Color(0xFF19171C),
+        line: Color(0xFF51414A),
+        hl: Color(0xFF38212C),
+        accent: Color(0xFFFF5A64),
+      );
+    case 'signature_fusion':
+      return const ReaderTheme(
+        Color(0xFF09090D),
+        Color(0xFFF4F0EC),
+        dim: Color(0xFFA9A1AA),
+        panel: Color(0xFF19171E),
+        line: Color(0xFF3B3540),
+        hl: Color(0xFF292B3A),
+        accent: Color(0xFFF27678),
+      );
     case 'black':
-      return const _ReaderTheme(Colors.black, Color(0xFFDDDDDD));
+      return const ReaderTheme(Colors.black, Color(0xFFDDDDDD), dim: Color(0xFF71717A));
     case 'sepia':
-      return const _ReaderTheme(Color(0xFFF0E6D2), Color(0xFF4A3B2A));
+      return const ReaderTheme(Color(0xFFF0E6D2), Color(0xFF4A3B2A), dim: Color(0xFF8C7A65));
     // Soft charcoal — easier on the eyes than true black at night without
     // going all the way to the app's own (near-black) 'dark' background.
     case 'gray':
-      return const _ReaderTheme(Color(0xFF2B2B2E), Color(0xFFD6D6D6));
+      return const ReaderTheme(Color(0xFF2B2B2E), Color(0xFFD6D6D6), dim: Color(0xFF88888E));
     // Warm off-white "paper" — lighter and more neutral than 'sepia', for
     // readers who want something closer to a printed page than a screen.
     case 'paper':
-      return const _ReaderTheme(Color(0xFFFAF6EE), Color(0xFF2B2B2B));
-    default: // 'dark'
-      return _ReaderTheme(AppColors.bg, AppColors.textPrimary);
+      return const ReaderTheme(Color(0xFFFAF6EE), Color(0xFF2B2B2B), dim: Color(0xFF7A7A7A));
+    case 'dark':
+      return ReaderTheme(AppColors.bg, AppColors.textPrimary, dim: const Color(0xFFA1A1AA));
+    default:
+      return const ReaderTheme(
+        Color(0xFF101014),
+        Color(0xFFF5F5F7),
+        dim: Color(0xFFA1A1AA),
+        panel: Color(0xFF1D1D22),
+        line: Color(0xFF38383F),
+        hl: Color(0xFF303038),
+        accent: Color(0xFFF5F5F7),
+      );
   }
 }
+
+ReaderTheme _readerTheme(String theme) => readerTheme(theme);
 
 /// Maps the `fontFamily` pref to a [TextStyle.fontFamily]. 'inter' uses the
 /// bundled Inter family (same one the rest of the app's UI text uses);

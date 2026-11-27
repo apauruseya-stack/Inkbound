@@ -60,9 +60,19 @@ Future<void> initHiveForApp() async {
 /// If the *reopen* also fails (e.g. the disk is full) there's nothing we can
 /// do — that rethrows.
 Future<Box<E>> openBoxSafely<E>(String name) async {
+  if (Hive.isBoxOpen(name)) {
+    try {
+      return Hive.box<E>(name);
+    } catch (_) {}
+  }
   try {
     return await Hive.openBox<E>(name);
   } catch (e) {
+    if (Hive.isBoxOpen(name)) {
+      try {
+        return Hive.box<E>(name);
+      } catch (_) {}
+    }
     debugPrint('[Hive] box "$name" is unreadable ($e) — quarantining it.');
     await _quarantine(name);
     quarantinedBoxes.add(name);

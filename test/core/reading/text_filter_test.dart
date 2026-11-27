@@ -494,6 +494,33 @@ void main() {
         );
       });
 
+      test('removes bracketed site watermarks inside a paragraph', () {
+        final engine = builtins();
+        const text = 'He drew his blade. [Read this chapter first on NovelFull] The beast roared.';
+        expect(engine.stripFiltered(text), 'He drew his blade. The beast roared.');
+      });
+
+      test('removes anti-piracy scraper notices', () {
+        final engine = builtins();
+        const text = 'If you are reading this on an unauthorized site, please read on Royal Road.\nThe hero stood tall.';
+        expect(engine.stripFiltered(text), 'The hero stood tall.');
+      });
+
+      test('removes spaced-out evasion domain watermarks', () {
+        final engine = builtins();
+        const text = 'The chapter begins.\nf r e e w e b n o v e l . c o m\nChapter 1.';
+        expect(engine.stripFiltered(text), 'The chapter begins.\nChapter 1.');
+      });
+
+      test('cleans up empty brackets left after a cut', () {
+        final engine = TextFilterEngine([
+          const TextFilterRule(id: 'ad', pattern: 'AD', label: 'ad'),
+        ]);
+        expect(engine.stripFiltered('[AD]'), '');
+        expect(engine.stripFiltered('(AD)'), '');
+        expect(engine.stripFiltered('before [AD] after'), 'before after');
+      });
+
       test('every built-in id is unique', () {
         final ids = builtinTextFilterRules.map((r) => r.id).toList();
         expect(ids.toSet(), hasLength(ids.length));

@@ -29,11 +29,15 @@ Future<void> showTtsAudiobookSheet(
   List<String> chapterLabels = const [],
   List<String> chapterTitles = const [],
   int currentChapter = 0,
+  int Function()? currentChapterProvider,
+  List<String> Function()? chapterLabelsProvider,
+  List<String> Function()? chapterTitlesProvider,
   ValueChanged<int>? onSelectChapter,
   VoidCallback? onOpenVoiceSettings,
 }) {
   return Navigator.of(context).push(
     PageRouteBuilder<void>(
+      opaque: false,
       fullscreenDialog: true,
       transitionDuration: const Duration(milliseconds: 220),
       reverseTransitionDuration: const Duration(milliseconds: 180),
@@ -49,6 +53,9 @@ Future<void> showTtsAudiobookSheet(
         chapterLabels: chapterLabels,
         chapterTitles: chapterTitles,
         currentChapter: currentChapter,
+        currentChapterProvider: currentChapterProvider,
+        chapterLabelsProvider: chapterLabelsProvider,
+        chapterTitlesProvider: chapterTitlesProvider,
         onSelectChapter: onSelectChapter,
         onOpenVoiceSettings: onOpenVoiceSettings,
       ),
@@ -101,6 +108,9 @@ class TtsAudiobookSheet extends StatefulWidget {
     this.chapterLabels = const [],
     this.chapterTitles = const [],
     this.currentChapter = 0,
+    this.currentChapterProvider,
+    this.chapterLabelsProvider,
+    this.chapterTitlesProvider,
     this.onSelectChapter,
     this.onOpenVoiceSettings,
   });
@@ -123,6 +133,12 @@ class TtsAudiobookSheet extends StatefulWidget {
   final List<String> chapterLabels;
   final List<String> chapterTitles;
   final int currentChapter;
+
+  /// Dynamic providers that stay up-to-date across chapter changes without
+  /// reopening the player sheet route.
+  final int Function()? currentChapterProvider;
+  final List<String> Function()? chapterLabelsProvider;
+  final List<String> Function()? chapterTitlesProvider;
 
   /// Null when there is nothing to pick from, which hides the chapters button
   /// rather than opening a sheet with no rows.
@@ -150,6 +166,14 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
   /// without opening the chapter sheet.
   bool _showChapterNumber = false;
 
+  int get _activeChapter =>
+      widget.currentChapterProvider?.call() ?? widget.currentChapter;
+
+  List<String> get _activeChapterLabels =>
+      widget.chapterLabelsProvider?.call() ?? widget.chapterLabels;
+
+  List<String> get _activeChapterTitles =>
+      widget.chapterTitlesProvider?.call() ?? widget.chapterTitles;
 
   /// The sentence being spoken, clamped into the list.
   int get _current {
@@ -157,8 +181,6 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
     if (total == 0) return 0;
     return widget.cubit.state.currentIndex.clamp(0, total - 1);
   }
-
-
 
   Future<void> _openChapters() async {
     final select = widget.onSelectChapter;
@@ -168,9 +190,9 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (sheetContext) => _ChapterSheet(
-        labels: widget.chapterLabels,
-        titles: widget.chapterTitles,
-        current: widget.currentChapter,
+        labels: _activeChapterLabels,
+        titles: _activeChapterTitles,
+        current: _activeChapter,
         onShuffle: () {
           final total = widget.cubit.state.totalSentences;
           if (total < 2) return;
@@ -179,7 +201,10 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
         },
       ),
     );
-    if (picked != null) select(picked);
+    if (picked != null) {
+      select(picked);
+      setState(() {});
+    }
   }
 
   @override
@@ -201,13 +226,13 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                     children: [
                       _Header(
                         onClose: () => Navigator.of(context).pop(),
-                        chapterLabel: _chapterLabel(widget.currentChapter),
+                        chapterLabel: _chapterLabel(_activeChapter),
                         chapterTitle: widget.chapterTitle(),
                         bookTitle: widget.bookTitle,
                         onOpenChapters:
                             widget.onSelectChapter == null ? null : _openChapters,
                       ),
-Expanded(
+                      Expanded(
                           child: Column(
                             children: [
                               _SentenceRing(
@@ -217,7 +242,7 @@ Expanded(
                                   playing: state.isSpeaking,
                                   cover: widget.cover,
                                   chapterNumber: _chapterLabel(
-                                    widget.currentChapter,
+                                    _activeChapter,
                                   ),
                                   showChapterNumber: _showChapterNumber,
                                   onCoverTap: () => setState(
@@ -244,14 +269,54 @@ Expanded(
                                 onScrubCancel: () => setState(() => _scrub = null),
                                 ),
                                 const SizedBox(height: 12),
-_Counter(
+                                _Counter(
                                   index: _scrub ?? _current,
                                   total: total,
                                   sentences: state.sentences,
                                   rate: state.rate,
                                   scrubbing: _scrub != null,
+                                  sleepMinutes: state.sleepTimerMinutes,
                                 ),
-                                const SizedBox(height: 18),
+                                if (state.stillReadingPrompt) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.accent.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: AppColors.accent, width: 1.2),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.bedtime, size: 16, color: AppColors.accent),
+                                        const SizedBox(width: 8),
+                                        const Text(
+                                          'Still reading?',
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            backgroundColor: AppColors.accent,
+                                            foregroundColor: Colors.black,
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            minimumSize: Size.zero,
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                          ),
+                                          onPressed: widget.cubit.confirmStillReading,
+                                          child: const Text('Yes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
                                 // Expanded, not Flexible: this Column is bounded
                                 // by the sheet, so the transcript can claim
                                 // every pixel the ring and the bar leave it -
@@ -270,8 +335,14 @@ _Counter(
                       _PlayerBar(
                         canPreviousChapter: widget.canPreviousChapter(),
                         canNextChapter: widget.canNextChapter(),
-                        onPreviousChapter: widget.onPreviousChapter,
-                        onNextChapter: widget.onNextChapter,
+                        onPreviousChapter: () {
+                          widget.onPreviousChapter();
+                          setState(() {});
+                        },
+                        onNextChapter: () {
+                          widget.onNextChapter();
+                          setState(() {});
+                        },
                         onBack: total == 0 ? null : () => widget.cubit.skip(-1),
                         onForward: total == 0 ? null : () => widget.cubit.skip(1),
                         onPlayPause: widget.cubit.toggle,
@@ -303,18 +374,20 @@ _Counter(
   }
 
   String _chapterLabel(int index) {
-    if (index >= 0 && index < widget.chapterLabels.length) {
-      return widget.chapterLabels[index];
+    final labels = _activeChapterLabels;
+    if (index >= 0 && index < labels.length) {
+      return labels[index];
     }
     return 'Chapter ${index + 1}';
   }
 }
 
-/// Sleep timer steps. Zero is off, and it is the state it returns to.
-const List<int> _kSleepCycle = <int>[0, 15, 30, 60];
+/// Sleep timer steps. Zero is off, and -1 means end of chapter.
+const List<int> _kSleepCycle = <int>[0, 15, 30, 60, -1];
 
 int _nextSleep(int current) {
   final at = _kSleepCycle.indexOf(current);
+  if (at == -1) return _kSleepCycle[1];
   return _kSleepCycle[(at + 1) % _kSleepCycle.length];
 }
 
@@ -638,14 +711,69 @@ class _RingPainter extends CustomPainter {
     final radius = (size.shortestSide / 2) -
         (index == 0 ? _SentenceRing._currentStroke : _SentenceRing._stroke) / 2;
     const sweep = 2 * math.pi;
+    final currentAlpha = pulse ? 0.5 : 1.0;
+
+    if (total > 120) {
+      // High-density chapters: draw a smooth continuous track rather than
+      // hundreds of overlapping micro-arcs that choke rendering.
+      final bgPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = _SentenceRing._stroke
+        ..color = AppColors.textPrimary.withValues(alpha: _SentenceRing._dimOpacity);
+      canvas.drawCircle(centre, radius, bgPaint);
+
+      // Read progress arc
+      if (index > 0) {
+        final progressSweep = (index / total) * sweep;
+        final progressPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = _SentenceRing._stroke
+          ..color = AppColors.textPrimary.withValues(alpha: 0.85);
+        canvas.drawArc(
+          Rect.fromCircle(center: centre, radius: radius),
+          -math.pi / 2,
+          progressSweep,
+          false,
+          progressPaint,
+        );
+      }
+
+      // Active sentence arc
+      final slot = sweep / total;
+      final activeArc = math.max(slot, 0.04);
+      final activePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = _SentenceRing._currentStroke
+        ..color = AppColors.accent.withValues(alpha: currentAlpha);
+      canvas.drawArc(
+        Rect.fromCircle(center: centre, radius: radius),
+        -math.pi / 2 + (index / total) * sweep,
+        activeArc,
+        false,
+        activePaint,
+      );
+
+      final a = -math.pi / 2 + ((index + 0.5) / total) * sweep;
+      final thumb = centre + Offset(math.cos(a) * radius, math.sin(a) * radius);
+      canvas.drawCircle(thumb, 7, Paint()..color = AppColors.textPrimary);
+      canvas.drawCircle(
+        thumb,
+        7,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = AppColors.accent,
+      );
+      return;
+    }
+
     // A gap of 30% of each slot, so the ring reads as separate arcs rather than
     // as one thick circle with a highlight on it.
     final slot = sweep / total;
     final arc = slot * 0.7;
-    // Breathing is an opacity change, not a geometry one: an arc that grows and
-    // shrinks shifts its own neighbours' apparent spacing.
-    final currentAlpha = pulse ? 0.5 : 1.0;
-
     for (var i = 0; i < total; i++) {
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -703,6 +831,7 @@ class _Counter extends StatelessWidget {
     required this.rate,
     required this.scrubbing,
     required this.sentences,
+    this.sleepMinutes = 0,
   });
 
   final int index;
@@ -710,6 +839,7 @@ class _Counter extends StatelessWidget {
   final double rate;
   final bool scrubbing;
   final List<TtsSentenceView> sentences;
+  final int sleepMinutes;
 
   /// Words left to read, and the minutes that is at the current speed.
   String? get _remaining {
@@ -753,7 +883,25 @@ class _Counter extends StatelessWidget {
               fontSize: 12,
             ),
           ),
-if (remaining != null) ...[
+          if (sleepMinutes != 0) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.accent.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                sleepMinutes == -1 ? '⏳ End of chap' : '⏳ ${sleepMinutes}m',
+                style: TextStyle(
+                  color: AppColors.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+          if (remaining != null) ...[
             const SizedBox(width: 10),
             // Flexible, because this Row's other children are text and cannot
             // shrink: on a 360px screen at a large system font a fixed trailing
@@ -965,7 +1113,7 @@ class _TranscriptState extends State<_Transcript> {
     }
     final viewport = MediaQuery.sizeOf(context).height;
     final top = viewport * _TranscriptState._padTopFraction;
-    return ListView.builder(
+    final list = ListView.builder(
       key: const ValueKey('audiobook-transcript'),
       controller: _scroll,
       padding: EdgeInsets.only(
@@ -987,22 +1135,62 @@ class _TranscriptState extends State<_Transcript> {
             // future gesture aimed at one sentence - needs to name a row by
             // index.
             key: ValueKey('audiobook-row-$i'),
-            padding: const EdgeInsets.symmetric(vertical: _rowPadding),
-            child: Text(
-              sentences[i].text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+              padding: EdgeInsets.symmetric(
+                vertical: active ? 10 : _rowPadding,
+                horizontal: active ? 14 : 6,
+              ),
+              decoration: BoxDecoration(
                 color: active
-                    ? AppColors.textPrimary
-                    : AppColors.textPrimary.withValues(alpha: 0.55),
-                fontSize: active ? _fontActive : _fontIdle,
-                height: _lineHeight,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ? AppColors.accent.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: active
+                      ? Colors.white
+                      : (i < widget.current
+                          ? const Color(0xFFA1A1AA).withValues(alpha: 0.40)
+                          : Colors.white.withValues(alpha: 0.85)),
+                  fontSize: active ? _fontActive : _fontIdle,
+                  height: _lineHeight,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                  letterSpacing: active ? -0.2 : 0.0,
+                ),
+                child: Text(
+                  sentences[i].text,
+                ),
               ),
             ),
           ),
         );
       },
+    );
+
+    return ShaderMask(
+      shaderCallback: (Rect bounds) {
+        return const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.transparent,
+            Colors.black,
+            Colors.black,
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.08, 0.90, 1.0],
+        ).createShader(bounds);
+      },
+      blendMode: BlendMode.dstIn,
+      child: list,
     );
   }
 }
@@ -1088,8 +1276,12 @@ class _PlayerBar extends StatelessWidget {
             key: const ValueKey('audiobook-speed'),
             label: sleepMinutes == 0
                 ? '${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 1)}x'
-                : '${sleepMinutes}m',
-            tooltip: 'Speed· long-press for the sleep timer',
+                : (sleepMinutes == -1 ? 'End' : '${sleepMinutes}m'),
+            tooltip: sleepMinutes == 0
+                ? 'Speed · long-press for the sleep timer'
+                : (sleepMinutes == -1
+                    ? 'Sleep: End of chapter · long-press to change'
+                    : 'Sleep: ${sleepMinutes}m · long-press to change'),
             onTap: onRate,
             onLongPress: onSleep,
           ),

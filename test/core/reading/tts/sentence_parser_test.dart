@@ -18,6 +18,11 @@ void main() {
       ]);
     });
 
+    test('splits on full-width CJK terminators and dialogue brackets', () {
+      final b = SentenceParser.parseText('「こんにちは。」彼は言った。「元気ですか？」');
+      expect(b.sentences.length, 3);
+    });
+
     test('keeps indices contiguous and 0-based', () {
       final b = SentenceParser.parseText('One. Two. Three. Four.');
       expect(b.sentences.map((s) => s.index).toList(), [0, 1, 2, 3]);

@@ -50,6 +50,12 @@ class MethodChannelTtsPlatform implements TtsPlatform {
       'resumed' => const TtsResumed(),
       'completed' => const TtsCompleted(),
       'stopped' => const TtsStopped(),
+      'stillReadingConfirmed' => const TtsStillReadingConfirmed(),
+      'rangeStart' => TtsRangeStart(
+        sentenceIndex: (raw['sentenceIndex'] as num?)?.toInt() ?? -1,
+        start: (raw['start'] as num?)?.toInt() ?? 0,
+        end: (raw['end'] as num?)?.toInt() ?? 0,
+      ),
       _ => null,
     };
     if (event != null) _events.add(event);
@@ -125,6 +131,10 @@ class MethodChannelTtsPlatform implements TtsPlatform {
   @override
   Future<bool> serviceRunning() async =>
       await _invoke<bool>('serviceRunning') ?? false;
+
+  @override
+  Future<void> setStillReadingPrompt(bool prompt) =>
+      _invoke('setStillReadingPrompt', {'prompt': prompt});
 
   /// Channel calls that fail are swallowed on purpose for the setters: a voice
   /// that no longer exists, or an engine that has not finished starting, must

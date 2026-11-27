@@ -1042,7 +1042,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   static const MethodChannel _deviceChannel = MethodChannel(
-    'com.spyou.watch_app/device',
+    'com.apauruseya7866er.inkbound/device',
   );
 
   /// Does a SAF `content://` download still exist? Checked natively via

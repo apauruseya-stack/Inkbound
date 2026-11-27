@@ -308,11 +308,22 @@ class LnReaderProvider implements BaseProvider, ReadingProvider {
   List<Episode> _chaptersFromNovel(Map<String, dynamic> j) {
     final chaptersRaw = j['chapters'];
     if (chaptersRaw is! List) return const [];
-    return [
+    final list = [
       for (var i = 0; i < chaptersRaw.length; i++)
         if (chaptersRaw[i] is Map)
           _episodeFromChapter(Map<String, dynamic>.from(chaptersRaw[i] as Map), i),
     ];
+    // LNReader plugins often list chapters descending (newest / highest chapter number first).
+    // The reader expects ascending order (Chapter 1, Chapter 2, ...).
+    // If the list is descending, reverse it so chapter 1 is index 0.
+    if (list.length > 1) {
+      final firstNum = list.first.number;
+      final lastNum = list.last.number;
+      if (firstNum != null && lastNum != null && firstNum > lastNum) {
+        return list.reversed.toList();
+      }
+    }
+    return list;
   }
 
   Episode _episodeFromChapter(Map<String, dynamic> j, int index) {

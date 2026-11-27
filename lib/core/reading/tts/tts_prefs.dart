@@ -88,14 +88,17 @@ class TtsPrefs {
 
   Future<void> setPitch(double value) => _box.put('pitch', _clampPitch(value));
 
-  /// Stop after this many minutes. 0 means no timer.
+  /// Constant indicating the sleep timer stops at the end of the current chapter.
+  static const int kSleepTimerEndOfChapter = -1;
+
+  /// Stop after this many minutes. 0 means no timer. -1 means end of chapter.
   int get sleepTimerMinutes {
     final value = (_box.get('sleepTimerMinutes', defaultValue: 0) as num).toInt();
-    return value < 0 ? 0 : value;
+    return (value == kSleepTimerEndOfChapter || value > 0) ? value : 0;
   }
 
   Future<void> setSleepTimerMinutes(int value) =>
-      _box.put('sleepTimerMinutes', value < 0 ? 0 : value);
+      _box.put('sleepTimerMinutes', (value == kSleepTimerEndOfChapter || value > 0) ? value : 0);
 
   /// Which step of [TtsSentenceGap] the reader is on.
   ///
@@ -124,6 +127,14 @@ class TtsPrefs {
 
   Future<void> setBackgroundPlayback(bool value) =>
       _box.put('backgroundPlayback', value);
+
+  /// Whether the bedtime inactivity check (12:30 AM - 7:00 AM) asks "Are you still reading?"
+  /// and automatically pauses if unconfirmed, like Netflix. Defaults to true.
+  bool get bedtimePromptEnabled =>
+      _box.get('bedtimePromptEnabled', defaultValue: true) as bool? ?? true;
+
+  Future<void> setBedtimePromptEnabled(bool value) =>
+      _box.put('bedtimePromptEnabled', value);
 
   /// Saved position for [bookId], or null when there is nothing to resume.
   TtsResumePoint? resumePoint(String bookId) {

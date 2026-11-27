@@ -113,7 +113,7 @@ bool isBackupFileName(String name) =>
 
 class BackupFolder {
   static const MethodChannel _channel =
-      MethodChannel('com.spyou.watch_app/device');
+      MethodChannel('com.apauruseya7866er.inkbound/device');
 
   final BackupFolderPrefs _prefs;
 

@@ -4,7 +4,7 @@ import 'package:watch_app/core/torrent/torrent_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.spyou.watch_app/torrent');
+  const channel = MethodChannel('com.apauruseya7866er.inkbound/torrent');
   final calls = <MethodCall>[];
 
   setUp(() {

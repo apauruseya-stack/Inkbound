@@ -56,7 +56,8 @@
         <service
             android:name="id.flutter.flutter_background_service.BackgroundService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
+            tools:replace="android:exported"
             android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
         <!-- Keeps the process alive for native torrent downloads (phase 2). -->

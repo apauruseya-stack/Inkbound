@@ -160,8 +160,9 @@ class SentenceParser {
   };
 
   /// Characters that can end a sentence. A colon is here deliberately — see
-  /// [_isSentenceEnd] for the time/ratio exception.
-  static const String _sentenceEndings = '.!?:';
+  /// [_isSentenceEnd] for the time/ratio exception. Includes full-width CJK
+  /// terminators for light novel and translated prose.
+  static const String _sentenceEndings = '.!?:。！？';
 
   /// Characters that may trail a terminator and still belong to it, so a
   /// quoted sentence ends at its closing quote and not before it.
@@ -542,8 +543,11 @@ class SentenceParser {
     // Capital or opening quote after the terminator: a new sentence.
     if (_isUpper(nextChar) || _openingQuotes.contains(nextChar)) return true;
 
-    // "!" and "?" always split, whatever follows.
-    if (c == '!' || c == '?') return true;
+    // "!" and "?" always split, whatever follows (including full-width).
+    if (c == '!' || c == '?' || c == '！' || c == '？') return true;
+
+    // Full-width ideographic full stop "。" always ends a sentence.
+    if (c == '。') return true;
 
     // A period followed by whitespace is a strong signal.
     if (c == '.' && index + 1 < text.length && _isWhitespace(text[index + 1])) {
@@ -664,8 +668,8 @@ class SentenceParser {
     }
 
     if (effective == ':') return TtsPause.colon;
-    if (effective == '?') return TtsPause.question;
-    if (effective == '!') return TtsPause.exclamation;
+    if (effective == '?' || effective == '？') return TtsPause.question;
+    if (effective == '!' || effective == '！') return TtsPause.exclamation;
     if (effective == '—' || effective == '–') return TtsPause.dash;
     if (effective == '…') return TtsPause.ellipsis;
     return TtsPause.normal;

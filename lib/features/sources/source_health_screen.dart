@@ -92,19 +92,12 @@ class _SourceHealthScreenState extends State<SourceHealthScreen> {
   /// Search caps ONE source the user is actively waiting on, so it can afford
   /// 60s. This screen probes every installed source, so a long cap just pins a
   /// worker slot on a host that isn't answering and starves the rest of the
-  /// list. A source slower than this reads context.l10n.timedOut here and may still work
-  /// in search — that's the honest trade, and it's why the label says timed out
-  /// rather than dead.
-  static const Duration _probeTimeout = Duration(seconds: 20);
+  /// Deliberately fast so dead, blocked, or hanging sources fail fast without
+  /// stalling the batch scan.
+  static const Duration _probeTimeout = Duration(seconds: 6);
 
   /// How many sources are probed at once.
-  ///
-  /// Every source used to be fired simultaneously — 70 concurrent probes, each
-  /// now up to three requests, every one calling setState and rebuilding the
-  /// whole list. Two runs overlapping made it ~140 and the UI stopped
-  /// responding. A small pool keeps the work bounded no matter how many
-  /// sources are installed.
-  static const int _maxConcurrent = 6;
+  static const int _maxConcurrent = 10;
 
   /// Deep checks run far fewer at a time.
   ///

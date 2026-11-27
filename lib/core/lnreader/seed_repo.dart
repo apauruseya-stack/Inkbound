@@ -144,6 +144,8 @@ class LnReaderSeedRepo {
   static Future<List<String>> installLanguage(
     LnReaderExtensionService service, {
     String language = defaultLanguage,
+    void Function(int completed, int total)? onProgress,
+    int concurrency = 8,
   }) async {
     final written = <String>[];
     List<LnReaderPluginMeta> index;
@@ -166,6 +168,7 @@ class LnReaderSeedRepo {
     }
     final installed = Hive.box<Map>(LnReaderExtensionService.boxName);
 
+    final toInstall = <LnReaderPluginMeta>[];
     for (final meta in wanted) {
       // An index entry missing a url would install an empty plugin; the
       // published index has none today, but a malformed one should not be able
@@ -175,13 +178,36 @@ class LnReaderSeedRepo {
       if (existing != null && _isCurrent(existing['version'], meta.version)) {
         continue;
       }
-      try {
-        await service.install(meta);
-        written.add(meta.id);
-      } catch (e) {
-        // One dead site must not abandon the other 156. Log and move on.
-        debugPrint('[lnreader] seed: ${meta.id} failed: $e');
-      }
+      toInstall.add(meta);
+    }
+
+    if (toInstall.isEmpty) return written;
+
+    onProgress?.call(0, toInstall.length);
+
+    // Parallel chunked downloads drastically accelerate extension repo
+    // installation from minutes to seconds, while streaming progress.
+    final batchSize = concurrency.clamp(1, 16);
+    var cursor = 0;
+    while (cursor < toInstall.length) {
+      final end = (cursor + batchSize < toInstall.length)
+          ? cursor + batchSize
+          : toInstall.length;
+      final batch = toInstall.sublist(cursor, end);
+      await Future.wait(
+        batch.map((meta) async {
+          try {
+            await service.install(meta);
+            written.add(meta.id);
+          } catch (e) {
+            // One dead site must not abandon the other 156. Log and move on.
+            debugPrint('[lnreader] seed: ${meta.id} failed: $e');
+          } finally {
+            onProgress?.call(written.length, toInstall.length);
+          }
+        }),
+      );
+      cursor = end;
     }
 
     if (written.isNotEmpty) {

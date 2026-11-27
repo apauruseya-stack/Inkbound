@@ -51,10 +51,24 @@ class NovelToken {
 /// runs, and everything else — including `<script>`/`<style>` and their
 /// contents — is stripped.
 List<NovelToken> tokenizeNovelHtml(String html) {
-  // `(?:</\1>|$)` rather than just `</\1>` so an unclosed <script>/<style> still
-  // has its raw content stripped through to end-of-string instead of leaking
-  // into the rendered chapter.
-  final cleaned = html.replaceAll(
+  // Strip zero-width and invisible evasion characters (\u200B-\u200D zero-width spaces/joiners,
+  // \uFEFF byte order mark, \u00AD soft hyphen) that scrapers insert to break layout and regex matching.
+  final unghosted = html.replaceAll(
+    RegExp(r'[\u200B-\u200D\uFEFF\u00AD]'),
+    '',
+  );
+
+  // Strip empty/ghost paragraphs injected by scrapers (e.g. <p><br></p>, <p>&nbsp;</p>, <p></p>),
+  // and strip <script>/<style> content so ghost breaks and ad blocks never enter the reader.
+  final sanitized = unghosted.replaceAll(
+    RegExp(
+      r'<p[^>]*>(?:\s|&nbsp;|<br\s*/?>)*</p>',
+      caseSensitive: false,
+    ),
+    '',
+  );
+
+  final cleaned = sanitized.replaceAll(
     RegExp(
       r'<(script|style)[^>]*>.*?(?:</\1>|$)',
       caseSensitive: false,

@@ -136,47 +136,51 @@ class LnReaderRuntime {
       " function(e){globalThis.__calls[$id]={done:true,result:JSON.stringify({__error:String((e&&e.message)||e)})};});",
     );
     final sw = Stopwatch()..start();
-    while (sw.elapsed < const Duration(seconds: 30)) {
-      rt.executePendingJob();
-      final drained = rt.evaluate('__drainOutbox()').stringResult;
-      for (final req in jsonDecode(drained) as List) {
-        final map = req as Map<String, dynamic>;
-        final reqId = map['id'];
-        final url = map['url'] as String;
-        final init = (map['init'] as Map?) ?? {};
-        // Fire-and-forget: whichever later loop iteration is running when
-        // this future completes drains the resolve/reject back into the
-        // runtime. A rejection must reach the JS side too — otherwise a real
-        // network failure leaves the pending promise hanging until the 30s
-        // call timeout instead of surfacing the actual error.
-        _fetch(url, init)
-            .then((resp) {
-              rt.evaluate(
-                '__resolveFetch(${jsonEncode(reqId)}, ${jsonEncode(jsonEncode({'status': resp.status, 'body': resp.body, 'url': resp.url, 'headers': resp.headers}))});',
-              );
-            })
-            .catchError((Object e) {
-              rt.evaluate(
-                '__rejectFetch(${jsonEncode(reqId)}, ${jsonEncode(e.toString())});',
-              );
-            });
-      }
-      final doneFlag = rt
-          .evaluate(
-            '(globalThis.__calls[$id]&&globalThis.__calls[$id].done)?"1":"0"',
-          )
-          .stringResult;
-      if (doneFlag == '1') {
-        final raw = rt.evaluate('globalThis.__calls[$id].result').stringResult;
-        final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['__error'] != null) {
-          throw StateError(decoded['__error'].toString());
+    try {
+      while (sw.elapsed < const Duration(seconds: 30)) {
+        rt.executePendingJob();
+        final drained = rt.evaluate('__drainOutbox()').stringResult;
+        for (final req in jsonDecode(drained) as List) {
+          final map = req as Map<String, dynamic>;
+          final reqId = map['id'];
+          final url = map['url'] as String;
+          final init = (map['init'] as Map?) ?? {};
+          // Fire-and-forget: whichever later loop iteration is running when
+          // this future completes drains the resolve/reject back into the
+          // runtime. A rejection must reach the JS side too — otherwise a real
+          // network failure leaves the pending promise hanging until the 30s
+          // call timeout instead of surfacing the actual error.
+          _fetch(url, init)
+              .then((resp) {
+                rt.evaluate(
+                  '__resolveFetch(${jsonEncode(reqId)}, ${jsonEncode(jsonEncode({'status': resp.status, 'body': resp.body, 'url': resp.url, 'headers': resp.headers}))});',
+                );
+              })
+              .catchError((Object e) {
+                rt.evaluate(
+                  '__rejectFetch(${jsonEncode(reqId)}, ${jsonEncode(e.toString())});',
+                );
+              });
         }
-        return decoded;
+        final doneFlag = rt
+            .evaluate(
+              '(globalThis.__calls[$id]&&globalThis.__calls[$id].done)?"1":"0"',
+            )
+            .stringResult;
+        if (doneFlag == '1') {
+          final raw = rt.evaluate('globalThis.__calls[$id].result').stringResult;
+          final decoded = jsonDecode(raw);
+          if (decoded is Map && decoded['__error'] != null) {
+            throw StateError(decoded['__error'].toString());
+          }
+          return decoded;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
       }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+      throw TimeoutException('lnreader call timed out');
+    } finally {
+      rt.evaluate('delete globalThis.__calls[$id];');
     }
-    throw TimeoutException('lnreader call timed out');
   }
 
   /// Evicts a loaded plugin from the runtime (`delete

@@ -176,6 +176,17 @@ class NarrationFilter {
     caseSensitive: false,
   );
 
+  static final RegExp _piracyNotice = RegExp(
+    r'\b(?:stolen|taken|unlawfully\s+obtained|unauthorized\s+(?:copy|site|source|rehost))\s+(?:from|on)\s+(?:royal\s*road|scribble\s*hub|patreon|novelbin|the\s+original)\b'
+    r'|^\s*if\s+you\s+(?:find|see|are\s+reading)\s+(?:this|my)\s+(?:(?:novel|story|work|book|chapter)\s+)?on\s+(?:an?\s+)?(?:unauthorized|pirated?|stolen|other)\s+(?:site|platform|website|domain)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _bracketedWatermark = RegExp(
+    r'^[\[(（【][^\])）】]{0,140}\b(?:read|published|found|updated|source|taken|stolen|translated|lightnovel|novelfull|boxnovel|freewebnovel|webnovel|novelbin|wuxiaworld|novelupdates)\b',
+    caseSensitive: false,
+  );
+
   /// A boilerplate line is short. "Click here to read on" in a paragraph of
   /// narration is a character quoting a website; the same words alone on a line
   /// are a link.
@@ -201,6 +212,8 @@ class NarrationFilter {
       if (rule.hasMatch(probe)) return true;
     }
     if (_linkLine.hasMatch(probe)) return true;
+    if (_piracyNotice.hasMatch(probe)) return true;
+    if (_bracketedWatermark.hasMatch(probe)) return true;
     if (probe.length <= shortBoilerplateMax && _clickHere.hasMatch(probe)) {
       return true;
     }
@@ -219,7 +232,17 @@ class NarrationFilter {
   );
   static final RegExp _email =
       RegExp(r'[\w.+-]+@[\w-]+\.[\w.-]+\b');
-  static final RegExp _markup = RegExp(r'[*`|~]');
+  static final RegExp _markup = RegExp(r'[*`|~_]');
+
+  /// Decorative geometric glyphs and separator runs that TTS engines speak aloud
+  /// (e.g. "black diamond", "bullet", "asterisk asterisk").
+  static final RegExp _decorativeSymbols = RegExp(
+    r'[◆◇■□▲△▼▽★☆●○✦✧•·¤§†‡~_=\*\#]{2,}|[◆◇■□▲△▼▽★☆●○✦✧¤§†‡]',
+  );
+
+  /// Repeated punctuation runs (e.g. `,,,,,` or `~~~~~` or `----`) that cause
+  /// speech engines to stutter or say "comma comma".
+  static final RegExp _repeatedPunct = RegExp(r'([,;:~-])\1+');
 
   /// Tidy the string handed to the speech engine.
   ///
@@ -235,7 +258,11 @@ class NarrationFilter {
     var s = text;
     if (_url.hasMatch(s)) s = s.replaceAll(_url, ' ');
     if (_email.hasMatch(s)) s = s.replaceAll(_email, ' ');
+    if (_decorativeSymbols.hasMatch(s)) s = s.replaceAll(_decorativeSymbols, ' ');
     if (_markup.hasMatch(s)) s = s.replaceAll(_markup, '');
+    if (_repeatedPunct.hasMatch(s)) {
+      s = s.replaceAllMapped(_repeatedPunct, (m) => m.group(1)!);
+    }
     if (s.contains('  ')) s = s.replaceAll(RegExp(r'\s{2,}'), ' ');
     return s.trim();
   }

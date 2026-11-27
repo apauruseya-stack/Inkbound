@@ -391,6 +391,21 @@ final settingsLeaves = <SettingsLeaf>[
     (l) => l.paginated,
     keywords: 'novel pages scroll book',
   ),
+  SettingsLeaf(
+    LeafParent.reader,
+    (l) => l.pullToChangeChapter,
+    keywords: 'gesture overscroll chapter swipe',
+  ),
+  SettingsLeaf(
+    LeafParent.reader,
+    (l) => l.letterSpacing,
+    keywords: 'novel kerning letter spacing font',
+  ),
+  SettingsLeaf(
+    LeafParent.reader,
+    (l) => l.wordSpacing,
+    keywords: 'novel word gap spacing',
+  ),
 
   // Interface → AppearanceScreen
   SettingsLeaf(

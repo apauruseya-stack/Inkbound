@@ -227,6 +227,15 @@ TtsHighlightTextChoice ttsHighlightTextChoiceFor(String? id) {
 /// positioned from anything else - a measured line height, an assumed character
 /// width - lands a few pixels off the words it is meant to be marking, which
 /// looks worse than no highlight. One source of layout, two consumers.
+/// The visual presentation of the active TTS sentence highlight.
+enum TtsHighlightStyle {
+  /// Translucent rounded fill rectangle covering the sentence.
+  wash,
+
+  /// Clean accent-colored underline hugging the bottom of the sentence.
+  underline,
+}
+
 class TtsHighlightText extends StatelessWidget {
   const TtsHighlightText({
     super.key,
@@ -237,7 +246,19 @@ class TtsHighlightText extends StatelessWidget {
     this.textChoice,
     this.rangeStart,
     this.rangeEnd,
+    this.wordStart,
+    this.wordEnd,
+    this.style = TtsHighlightStyle.wash,
+    this.pastTextColor,
+    this.isPast = false,
+    this.pastEnd,
   });
+
+  final TtsHighlightStyle style;
+
+  /// Optional character offsets within the sentence for active word tracking.
+  final int? wordStart;
+  final int? wordEnd;
 
   /// The text to render. Already carries whatever styling the reader applies.
   final TextSpan span;
@@ -273,6 +294,15 @@ class TtsHighlightText extends StatelessWidget {
   final int? rangeStart;
   final int? rangeEnd;
 
+  /// Color to style lines or text that have already been read.
+  final Color? pastTextColor;
+
+  /// True if this entire block/page has already been read.
+  final bool isPast;
+
+  /// Upper character offset within this span up to which text has already been read.
+  final int? pastEnd;
+
   static const double cornerRadius = 8;
 
   /// Breathing room around the glyphs, so the box does not sit on the
@@ -306,12 +336,34 @@ class TtsHighlightText extends StatelessWidget {
         // the drift this file exists to prevent.
         final painted = _withTextColour();
         final boxes = _boxes(context, constraints.maxWidth, painted);
+        List<Rect>? wordBoxes;
+        if (rangeStart != null &&
+            wordStart != null &&
+            wordEnd != null &&
+            wordEnd! > wordStart!) {
+          final wStart = rangeStart! + wordStart!;
+          final wEnd = (rangeStart! + wordEnd!).clamp(wStart, rangeEnd ?? wStart);
+          if (wEnd > wStart) {
+            wordBoxes = ttsHighlightBoxes(
+              span: painted,
+              start: wStart,
+              end: wEnd,
+              maxWidth: constraints.maxWidth,
+              textDirection: Directionality.of(context),
+              textAlign: textAlign,
+              textScaler: MediaQuery.textScalerOf(context),
+            );
+          }
+        }
         return CustomPaint(
           painter: boxes.isEmpty
               ? null
               : _HighlightBoxPainter(
                   ttsHighlightLineRects(boxes),
                   fill: tintFor(pageBackground, choice),
+                  style: style,
+                  wordBoxes: wordBoxes != null ? ttsHighlightLineRects(wordBoxes) : null,
+                  accentColor: choice.color,
                 ),
           child: Text.rich(painted, textAlign: textAlign),
         );
@@ -319,18 +371,30 @@ class TtsHighlightText extends StatelessWidget {
     );
   }
 
-  /// This widget's span with [textChoice]'s colour merged over the range.
-  ///
-  /// Returns the span untouched when there is nothing to do, so the common case
-  /// costs no tree walk and no allocation.
+  /// This widget's span with read lines styled with [pastTextColor] and
+  /// the active sentence styled with [textChoice]'s colour merged over the range.
   TextSpan _withTextColour() {
+    var result = span;
+    if (pastTextColor != null) {
+      if (isPast) {
+        final len = result.toPlainText().length;
+        if (len > 0) {
+          result = applyStyleToRange(result, 0, len, TextStyle(color: pastTextColor));
+        }
+      } else {
+        final pEnd = pastEnd ?? rangeStart;
+        if (pEnd != null && pEnd > 0) {
+          result = applyStyleToRange(result, 0, pEnd, TextStyle(color: pastTextColor));
+        }
+      }
+    }
     final colour = textChoice?.color;
     final start = rangeStart;
     final end = rangeEnd;
-    if (colour == null || start == null || end == null || end <= start) {
-      return span;
+    if (colour != null && start != null && end != null && end > start) {
+      result = applyStyleToRange(result, start, end, TextStyle(color: colour));
     }
-    return applyStyleToRange(span, start, end, TextStyle(color: colour));
+    return result;
   }
 
   /// The line boxes the range covers, in the same coordinate space the child
@@ -408,26 +472,83 @@ List<Rect> ttsHighlightLineRects(List<Rect> boxes) => [
     ];
 
 class _HighlightBoxPainter extends CustomPainter {
-  const _HighlightBoxPainter(this.boxes, {required this.fill});
+  const _HighlightBoxPainter(
+    this.boxes, {
+    required this.fill,
+    this.style = TtsHighlightStyle.wash,
+    this.wordBoxes,
+    this.accentColor,
+  });
 
   final List<Rect> boxes;
   final Color fill;
+  final TtsHighlightStyle style;
+  final List<Rect>? wordBoxes;
+  final Color? accentColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = fill;
-    for (final box in boxes) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          box,
-          const Radius.circular(TtsHighlightText.cornerRadius),
-        ),
-        paint,
-      );
+    if (style == TtsHighlightStyle.underline) {
+      final paint = Paint()
+        ..color = fill.withValues(alpha: 0.95)
+        ..strokeWidth = 3.5
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      for (final box in boxes) {
+        final y = box.bottom - 1.0;
+        canvas.drawLine(
+          Offset(box.left, y),
+          Offset(box.right, y),
+          paint,
+        );
+      }
+      if (wordBoxes != null && wordBoxes!.isNotEmpty) {
+        final wordPaint = Paint()
+          ..color = accentColor ?? fill.withValues(alpha: 1.0)
+          ..strokeWidth = 5.0
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        for (final wb in wordBoxes!) {
+          final y = wb.bottom - 1.0;
+          canvas.drawLine(
+            Offset(wb.left, y),
+            Offset(wb.right, y),
+            wordPaint,
+          );
+        }
+      }
+    } else {
+      final paint = Paint()..color = fill;
+      for (final box in boxes) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            box,
+            const Radius.circular(TtsHighlightText.cornerRadius),
+          ),
+          paint,
+        );
+      }
+      if (wordBoxes != null && wordBoxes!.isNotEmpty) {
+        final wordPaint = Paint()
+          ..color = (accentColor ?? fill).withValues(alpha: 0.35);
+        for (final wb in wordBoxes!) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              wb,
+              const Radius.circular(TtsHighlightText.cornerRadius),
+            ),
+            wordPaint,
+          );
+        }
+      }
     }
   }
 
   @override
   bool shouldRepaint(_HighlightBoxPainter old) =>
-      old.boxes != boxes || old.fill != fill;
+      old.boxes != boxes ||
+      old.fill != fill ||
+      old.style != style ||
+      old.wordBoxes != wordBoxes ||
+      old.accentColor != accentColor;
 }

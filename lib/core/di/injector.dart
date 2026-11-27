@@ -192,7 +192,7 @@ const MethodChannel _novelHttp = MethodChannel('zangetsu/novel_http');
 /// One-time app bootstrap: Hive boxes, Dio, the shared provider runtime,
 /// the provider registry (built-in providers seeded from assets + any
 /// repo-installed providers), and the bundled extractors.
-const _deviceChannel = MethodChannel('com.spyou.watch_app/device');
+const _deviceChannel = MethodChannel('com.apauruseya7866er.inkbound/device');
 
 /// Simkl requires these on every request — the API and the static data files
 /// alike. Without them our traffic doesn't appear in their debug log at all,
