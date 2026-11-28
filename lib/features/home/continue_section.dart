@@ -168,12 +168,16 @@ class ContinueReadingRow extends StatelessWidget {
     required this.onResumeReading,
     this.onLongPress,
     this.onSeeAll,
+    this.itemWidth = 128,
+    this.itemHeight = 192,
   });
 
   final List<ReadEntry> history;
   final void Function(ReadEntry) onResumeReading;
   final void Function(ReadEntry)? onLongPress;
   final VoidCallback? onSeeAll;
+  final double itemWidth;
+  final double itemHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -183,11 +187,10 @@ class ContinueReadingRow extends StatelessWidget {
     return SliverToBoxAdapter(
       child: ContentRow(
         title: 'Continue Reading',
-        // Compact horizontal "keep reading" chip (cover + title + chapter +
-        // slim progress), NOT the landscape Continue Watching card nor a full
-        // portrait poster — smaller and its own shape for reading.
-        itemWidth: 236,
-        itemHeight: 76,
+        // Rich portrait card (full cover + chapter glass badge + play icon
+        // + progress percentage), sized to fit standard portrait reading covers.
+        itemWidth: itemWidth,
+        itemHeight: itemHeight,
         onSeeAll: onSeeAll,
         itemCount: history.length,
         itemBuilder: (c, i) {
@@ -200,6 +203,7 @@ class ContinueReadingRow extends StatelessWidget {
             imageUrl: e.cover,
             headers: e.coverHeaders,
             progress: progress,
+            cellWidth: itemWidth,
             subtitle: e.chapterNumber != null
                 ? 'Chapter ${e.chapterNumber!.toInt()}'
                 : null,

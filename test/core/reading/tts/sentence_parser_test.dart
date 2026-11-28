@@ -86,6 +86,28 @@ void main() {
       expect(b.sentences, hasLength(1));
     });
 
+    test('a colon followed by a rating or score is not split and retains numbers', () {
+      final b = SentenceParser.parseText('*Rating: 9.8/10*');
+      expect(b.sentences, hasLength(1));
+      expect(b.sentences.single.text, 'Rating: 9.8/10');
+
+      final b2 = SentenceParser.parseText('*Rating: 9.7/10*');
+      expect(b2.sentences, hasLength(1));
+      expect(b2.sentences.single.text, 'Rating: 9.7/10');
+
+      final b3 = SentenceParser.parseText('*Rating: 10/10*');
+      expect(b3.sentences, hasLength(1));
+      expect(b3.sentences.single.text, 'Rating: 10/10');
+
+      final b4 = SentenceParser.parseHtml('<p>*Rating: 9.8/10*</p>');
+      expect(b4.sentences, hasLength(1));
+      expect(b4.sentences.single.text, 'Rating: 9.8/10');
+
+      final b5 = SentenceParser.parseText('Score: 9.5 and Level: 99 and Price: \$19.99');
+      expect(b5.sentences, hasLength(1));
+      expect(b5.sentences.single.text, 'Score: 9.5 and Level: 99 and Price: \$19.99');
+    });
+
     test('a mid-sentence ellipsis does not break', () {
       final b = SentenceParser.parseText('He was... uncertain about the path ahead.');
       expect(b.sentences, hasLength(1));

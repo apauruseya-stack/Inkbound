@@ -8,6 +8,19 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.6 - 2026-11-28
+
+### Reimagined Home page & Audiobook Player refinements
+
+- **Reimagined Home Screen**:
+  - **Ranked poster cards with giant outlined numbers**: Top 10, Trending, and Popular sections now feature stylized, Netflix/Webtoon-style giant outlined rank numbers (`RankedPosterCard`) with dark inner fill and bold stroke layering smoothly behind posters.
+  - **Portrait Continue Reading cards**: Upgraded Continue Reading to portrait cards (`128x192px`) featuring full book cover art, floating glass badge with glowing status dot (`● Ch. 472`), glass play circle, novel title, and progress bar with percentage (`38%`).
+  - **Atmospheric midnight gradient**: Home background updated to deep midnight tone (`#12212F` -> `#0D0D16` -> `#0B0B12`).
+  - **Search & Sync capsule bar**: Quick search pill with mode-aware placeholder and instant catalogue refresh sync button with feedback toast.
+- **Audiobook Player & TTS fixes**:
+  - **Full-page transcript experience**: Playback controls dock is hidden by default for maximum reading immersion, easily toggled via double-tap.
+  - **Ratings & Colon Parsing Fix**: Numbers like "9.7" and "9.8" and ratings sentences are now parsed properly and spoken without premature sentence truncation.
+
 ## 4.2.5 - 2026-11-27
 
 ### Redesigned audiobook read-along & flexible narration highlights

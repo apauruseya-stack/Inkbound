@@ -274,12 +274,11 @@ void main() {
         expect(find.text('Chapter 5'), findsOneWidget);
         expect(find.text('Continue Watching'), findsNothing);
 
-        // Compact horizontal "keep reading" chip — its own small shape, NOT
-        // Continue Watching's 230x129 landscape card (which would letterbox a
-        // portrait cover) and not the full-poster card either.
+        // Rich portrait "keep reading" card — full cover with badge and progress,
+        // sized to fit standard portrait reading covers.
         final row = tester.widget<ContentRow>(find.byType(ContentRow));
-        expect(row.itemWidth, 236);
-        expect(row.itemHeight, 76);
+        expect(row.itemWidth, 128);
+        expect(row.itemHeight, 192);
         expect(find.byType(ContinueReadingCard), findsOneWidget);
         expect(find.byType(ContinueCard), findsNothing); // not the anime card
 

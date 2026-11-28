@@ -82,6 +82,7 @@ Widget _sheet(
   _FakeTtsCubit cubit, {
   List<String>? labels,
   bool withChapters = true,
+  bool initialControlsVisible = true,
 }) =>
     MaterialApp(
       home: TtsAudiobookSheet(
@@ -97,6 +98,7 @@ Widget _sheet(
         chapterTitles: const ['One', 'Two', 'Three'],
         currentChapter: 1,
         onSelectChapter: withChapters ? (_) {} : null,
+        initialControlsVisible: initialControlsVisible,
       ),
     );
 
@@ -415,13 +417,22 @@ void main() {
       tester,
     ) async {
       final cubit = _FakeTtsCubit(total: 6);
-      await tester.pumpWidget(_sheet(cubit));
+      await tester.pumpWidget(_sheet(cubit, initialControlsVisible: false));
       await tester.pumpAndSettle();
 
-      // Controls initially visible
+      // Controls initially hidden by default for full-page reading
+      expect(find.byKey(const ValueKey('audiobook-play')), findsNothing);
+      expect(find.byKey(const ValueKey('audiobook-controls-peek')), findsOneWidget);
+
+      // Double tap title progress box to show controls
+      await tester.tap(find.byKey(const ValueKey('audiobook-ring')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('audiobook-ring')));
+      await tester.pumpAndSettle();
+
       expect(find.byKey(const ValueKey('audiobook-play')), findsOneWidget);
 
-      // Double tap title progress box to hide
+      // Double tap again to hide controls
       await tester.tap(find.byKey(const ValueKey('audiobook-ring')));
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.byKey(const ValueKey('audiobook-ring')));

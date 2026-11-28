@@ -108,6 +108,12 @@ void main() {
         contains('whispered'),
       );
     });
+
+    test('ratings with scores survive in full', () {
+      expect(spoken('<p>*Rating: 9.8/10*</p>'), 'Rating: 9.8/10');
+      expect(spoken('<p>*Rating: 9.7/10*</p>'), 'Rating: 9.7/10');
+      expect(spoken('<p>*Rating: 10/10*</p>'), 'Rating: 10/10');
+    });
   });
 
   group('note placement', () {

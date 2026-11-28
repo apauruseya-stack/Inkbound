@@ -487,6 +487,45 @@ class SentenceParser {
           _isDigit(text[index + 1])) {
         return false;
       }
+
+      // A colon introducing a numeric value, score, rating, stat, fraction,
+      // or currency (e.g. "Rating: 9.8/10", "Score: 10/10", "Level: 99",
+      // "Price: $50", "Rank: #1", "Bonus: +10", "*Rating:* 9.8/10").
+      var afterColon = index + 1;
+      while (afterColon < text.length &&
+          (text[afterColon] == ' ' ||
+              text[afterColon] == '\t' ||
+              text[afterColon] == '*' ||
+              text[afterColon] == '_' ||
+              text[afterColon] == '~' ||
+              text[afterColon] == '`' ||
+              text[afterColon] == '"' ||
+              text[afterColon] == "'" ||
+              text[afterColon] == '“' ||
+              text[afterColon] == '”' ||
+              text[afterColon] == '‘' ||
+              text[afterColon] == '’')) {
+        afterColon++;
+      }
+      if (afterColon < text.length) {
+        final nextChar = text[afterColon];
+        if (_isDigit(nextChar)) return false;
+        if ((nextChar == r'$' ||
+                nextChar == '€' ||
+                nextChar == '£' ||
+                nextChar == '¥' ||
+                nextChar == '#' ||
+                nextChar == '+' ||
+                nextChar == '-' ||
+                nextChar == '±' ||
+                nextChar == '~' ||
+                nextChar == '.') &&
+            afterColon + 1 < text.length &&
+            _isDigit(text[afterColon + 1])) {
+          return false;
+        }
+      }
+
       // Everything else splits, full stop.
       //
       // Novery also requires a capitalised word to follow, which defeats the

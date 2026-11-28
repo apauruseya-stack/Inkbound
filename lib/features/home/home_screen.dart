@@ -71,6 +71,7 @@ import 'metadata_switch_sheet.dart';
 import '../../core/ui/list_status_sheet.dart';
 import '../../core/ui/media_info_sheet.dart';
 import '../../core/ui/poster_card.dart';
+import '../../core/ui/ranked_poster_card.dart';
 import '../../core/ui/row_skeleton.dart';
 import '../../core/ui/source_switcher.dart';
 import '../../core/ui/states.dart';
@@ -808,10 +809,47 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
+  bool _isRankedSection(String title) {
+    final t = title.toLowerCase();
+    return t.contains('top') ||
+        t.contains('popular') ||
+        t.contains('trending') ||
+        t.contains('ranked') ||
+        t.contains('leaderboard') ||
+        t.contains('most viewed');
+  }
+
   /// Builds one provider-defined browse row (poster cards). The section is
   /// already guaranteed non-empty by [SourceRepository.home].
   Widget _sectionRow(HomeSection section) {
     final items = section.items;
+    final isRanked = _isRankedSection(section.title);
+
+    if (isRanked) {
+      return _animated(
+        ContentRow(
+          title: section.title,
+          itemWidth: 158,
+          itemHeight: 220,
+          itemCount: items.length,
+          onSeeAll: () => _openSeeAll(section),
+          itemBuilder: (c, i) => RankedPosterCard(
+            rank: i + 1,
+            title: items[i].title,
+            imageUrl: items[i].cover,
+            headers: items[i].coverHeaders,
+            cardWidth: 100,
+            numberWidth: 58,
+            qualityBadge: items[i].quality,
+            scoreBadge: items[i].score,
+            dubBadge: items[i].dubBadge,
+            onTap: () => _openDetail(items[i]),
+            onLongPress: () => _showInfo(items[i]),
+          ),
+        ),
+      );
+    }
+
     return _animated(
       ContentRow(
         title: section.title,
@@ -1384,6 +1422,119 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
+  /// Search & Sync capsule bar — inspired by the reimagined Home mockup.
+  /// Offers an immediate search pill and a quick-sync button right above the
+  /// content rows.
+  Widget _searchSyncBar() {
+    final mode = sl<ContentModeCubit>().state;
+    final hint = switch (mode) {
+      ContentMode.novel => 'Search novel sources & catalogue...',
+      ContentMode.manga => 'Search manga sources & catalogue...',
+      ContentMode.anime => 'Search anime & movies...',
+    };
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: Row(
+        children: [
+          // Search capsule pill
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (mode == ContentMode.novel) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NovelGlobalSearchScreen(),
+                    ),
+                  );
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SearchScreen(),
+                    ),
+                  );
+                }
+              },
+              child: Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0x14FFFFFF),
+                  borderRadius: BorderRadius.circular(23),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const DockIcon(
+                      DockGlyph.search,
+                      color: Color(0xFFB8BED8),
+                      size: 19,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        hint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w400,
+                          color: Color(0xFFB8BED8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Sync / refresh pill
+          GestureDetector(
+            onTap: () {
+              context.read<HomeCubit>().load();
+              showGlobalSnack('Syncing catalogue & updates...');
+            },
+            child: Container(
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: const Color(0x1F5BD3A8),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(
+                  color: const Color(0x665BD3A8),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  Icon(
+                    Icons.sync_rounded,
+                    size: 18,
+                    color: Color(0xFF5BD3A8),
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Sync',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF5BD3A8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// A representative cover for [m] from the user's own history — last watched
   /// show (streaming) or last read manga/novel. Null when there's nothing yet.
   ({String? cover, Map<String, String>? headers}) _modeArt(ContentMode m) {
@@ -1647,11 +1798,28 @@ class _HomeViewState extends State<_HomeView>
         context.read<HomeCubit>().load(reset: true);
       },
       child: Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: const Color(0xFF0D0D16),
         // Extend content behind the status bar; the floating header handles
         // its own SafeArea(bottom: false).
         body: Stack(
           children: [
+            // Atmospheric midnight gradient
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.28, 1.0],
+                    colors: [
+                      Color(0xFF12212F),
+                      Color(0xFF0D0D16),
+                      Color(0xFF0B0B12),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             RefreshIndicator(
               color: AppColors.accent,
               onRefresh: () {
@@ -1724,9 +1892,9 @@ class _HomeViewState extends State<_HomeView>
                               );
                             }
 
-                            // While loading or on error: plain header on bg colour.
+                            // While loading or on error: plain header on transparent bg.
                             return ColoredBox(
-                              color: AppColors.bg,
+                              color: Colors.transparent,
                               child: _buildHeader(),
                             );
                           },
@@ -1738,6 +1906,9 @@ class _HomeViewState extends State<_HomeView>
                       // itself under Z Mode and keeps Schedule, which has no
                       // other entry point since it left the dock.
                       SliverToBoxAdapter(child: _modeCards()),
+
+                      // ── Search & Sync Capsule Bar ────────────────────────────
+                      SliverToBoxAdapter(child: _searchSyncBar()),
 
                       // ── The arrangement ─────────────────────────────────────
                       // state.rows is the merged view of this load: the local

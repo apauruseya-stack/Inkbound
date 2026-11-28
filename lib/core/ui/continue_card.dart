@@ -185,10 +185,9 @@ class _ContinueCardState extends State<ContinueCard> {
   }
 }
 
-/// Compact "Continue Reading" bar — a small cover thumbnail beside the title,
-/// chapter and a slim progress bar, on a faint surface chip. Deliberately NOT
-/// the landscape [ContinueCard]: smaller, horizontal, and legible for long
-/// novel/manga titles. Sized to fill its [ContentRow] cell (itemWidth × 76).
+/// Portrait (128x192) "Continue Reading" card — full cover art with a dark
+/// gradient scrim, floating glass chapter badge, play icon, and bottom title
+/// with progress bar and percentage — inspired by the reimagined Home mockup.
 class ContinueReadingCard extends StatefulWidget {
   const ContinueReadingCard({
     super.key,
@@ -199,6 +198,7 @@ class ContinueReadingCard extends StatefulWidget {
     this.subtitle,
     this.onTap,
     this.onLongPress,
+    this.cellWidth = 128,
   });
 
   final String title;
@@ -211,6 +211,7 @@ class ContinueReadingCard extends StatefulWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final double cellWidth;
 
   @override
   State<ContinueReadingCard> createState() => _ContinueReadingCardState();
@@ -222,9 +223,10 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.of(context).devicePixelRatio;
-    final memW = (46 * dpr).round();
+    final memW = (widget.cellWidth * dpr).round();
     final p = widget.progress.clamp(0.0, 1.0);
     final sub = widget.subtitle;
+    final pct = (p * 100).round();
 
     return RepaintBoundary(
       child: GestureDetector(
@@ -234,63 +236,161 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         child: AnimatedScale(
-          scale: _pressed ? 0.97 : 1.0,
+          scale: _pressed ? 0.96 : 1.0,
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
           child: Container(
             decoration: BoxDecoration(
-              color: AppColors.surface2,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.16),
+                width: 1,
+              ),
             ),
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(7),
-                  child: SizedBox(width: 46, height: 60, child: _cover(memW)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.body.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          height: 1.12,
-                        ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(17),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Full cover art
+                  _cover(memW),
+
+                  // Atmospheric dark gradient scrim
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.35, 0.7, 1.0],
+                        colors: [
+                          Color(0x20000000),
+                          Color(0x00000000),
+                          Color(0x9905060E),
+                          Color(0xF005060E),
+                        ],
                       ),
-                      if (sub != null && sub.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          sub,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(
-                            color: AppColors.textSecondary,
-                            fontSize: 11.5,
+                    ),
+                  ),
+
+                  // Top-left floating glass badge: ● Ch. X
+                  if (sub != null && sub.isNotEmpty)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 1,
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          value: p,
-                          minHeight: 3,
-                          backgroundColor: AppColors.hairline,
-                          valueColor: AlwaysStoppedAnimation(AppColors.accent),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFF5CE6A8),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              sub,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
+
+                  // Top-right floating glass circle with play/read icon
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          width: 1,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+
+                  // Bottom content: Title + progress bar + percentage
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                            height: 1.15,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(2.5),
+                                child: SizedBox(
+                                  height: 4,
+                                  child: LinearProgressIndicator(
+                                    value: p,
+                                    backgroundColor:
+                                        Colors.white.withValues(alpha: 0.25),
+                                    valueColor: const AlwaysStoppedAnimation(
+                                      Color(0xFF8AB4FF),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '$pct%',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withValues(alpha: 0.85),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

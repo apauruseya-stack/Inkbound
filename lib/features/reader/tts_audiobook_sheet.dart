@@ -34,6 +34,7 @@ Future<void> showTtsAudiobookSheet(
   List<String> Function()? chapterTitlesProvider,
   ValueChanged<int>? onSelectChapter,
   VoidCallback? onOpenVoiceSettings,
+  bool initialControlsVisible = false,
 }) {
   return Navigator.of(context).push(
     PageRouteBuilder<void>(
@@ -58,6 +59,7 @@ Future<void> showTtsAudiobookSheet(
         chapterTitlesProvider: chapterTitlesProvider,
         onSelectChapter: onSelectChapter,
         onOpenVoiceSettings: onOpenVoiceSettings,
+        initialControlsVisible: initialControlsVisible,
       ),
       transitionsBuilder: (_, animation, _, child) {
         final curved = CurvedAnimation(
@@ -113,6 +115,7 @@ class TtsAudiobookSheet extends StatefulWidget {
     this.chapterTitlesProvider,
     this.onSelectChapter,
     this.onOpenVoiceSettings,
+    this.initialControlsVisible = false,
   });
 
   final TtsCubit cubit;
@@ -147,6 +150,9 @@ class TtsAudiobookSheet extends StatefulWidget {
   /// Long-press on the cover. Null removes the long-press.
   final VoidCallback? onOpenVoiceSettings;
 
+  /// Initial visibility of transport controls (false by default for full-page reading).
+  final bool initialControlsVisible;
+
   @override
   State<TtsAudiobookSheet> createState() => _TtsAudiobookSheetState();
 }
@@ -165,9 +171,15 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
   /// who is part-way through a chapter and wants to know how far in they are
   /// without opening the chapter sheet.
   bool _showChapterNumber = false;
-  bool _controlsVisible = true;
+  late bool _controlsVisible;
   int _lastTranscriptTapTime = 0;
   Offset _lastTranscriptTapPos = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _controlsVisible = widget.initialControlsVisible;
+  }
 
   void _toggleControls() {
     setState(() {
@@ -179,7 +191,7 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final diff = now - _lastTranscriptTapTime;
     final dist = (e.position - _lastTranscriptTapPos).distance;
-    if (diff > 40 && diff < 380 && dist < 30) {
+    if (diff > 40 && diff < 500 && dist < 45) {
       _lastTranscriptTapTime = 0;
       _toggleControls();
     } else {
@@ -248,15 +260,16 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                   children: [
                     // Top bar with close button and double-tap gesture hint
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
                       child: Row(
                         children: [
                           IconButton(
                             key: const ValueKey('audiobook-sheet-close'),
                             tooltip: 'Close player',
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 26),
                             color: AppColors.textPrimary,
+                            visualDensity: VisualDensity.compact,
                           ),
                           Expanded(
                             child: Center(
@@ -267,14 +280,14 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.32),
+                                  color: Colors.white.withValues(alpha: 0.38),
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 48),
+                          const SizedBox(width: 40),
                         ],
                       ),
                     ),
@@ -283,7 +296,7 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                     // Left: Title Box with perimeter progress bar (key: audiobook-ring)
                     // Right: Cover Slot with click-to-flip (key: audiobook-cover)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                       child: Row(
                         children: [
                           Expanded(
@@ -375,6 +388,7 @@ class _TtsAudiobookSheetState extends State<TtsAudiobookSheet> {
                           sentences: state.sentences,
                           current: _current,
                           onPick: (i) => widget.cubit.seek(i),
+                          controlsVisible: _controlsVisible,
                         ),
                       ),
                     ),
@@ -876,11 +890,13 @@ class _Transcript extends StatefulWidget {
     required this.sentences,
     required this.current,
     required this.onPick,
+    this.controlsVisible = false,
   });
 
   final List<TtsSentenceView> sentences;
   final int current;
   final ValueChanged<int> onPick;
+  final bool controlsVisible;
 
   @override
   State<_Transcript> createState() => _TranscriptState();
@@ -906,21 +922,11 @@ class _TranscriptState extends State<_Transcript> {
   static const int _maxRevealAttempts = 12;
 
   /// Space above the first sentence and below the last, as a fraction of the
-  /// screen.
-  ///
-  /// Asymmetric on purpose. This is what lets [Scrollable.ensureVisible] put
-  /// the spoken sentence in the middle of the screen: the list needs room
-  /// above and below the row to scroll it to the centre. Symmetric at a fifth
-  /// each, which is what this used to be, the top of it is dead space on open -
-  /// a fifth of the screen of nothing above the first sentence, which is what
-  /// a reader sees every time they open the player on a long chapter.
-  ///
-  /// So the top is barely anything, and the room to centre is spent at the
-  /// bottom, where a reader scrolled to the end of a chapter is the only person
-  /// who needs it. Sentences near the end centre less precisely than they used
-  /// to; that is the trade, and it is the right way round.
-  static const double _padTopFraction = 0.03;
-  static const double _padBottomFraction = 0.34;
+  /// screen. Top padding is kept compact so sentences immediately fill the top
+  /// space below the header without dead emptiness.
+  static const double _padTopFraction = 0.008;
+  static const double _padBottomControlsVisible = 0.30;
+  static const double _padBottomControlsHidden = 0.08;
 
   @override
   void initState() {
@@ -966,7 +972,7 @@ class _TranscriptState extends State<_Transcript> {
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.5,
+        alignment: 0.28,
         duration: const Duration(milliseconds: 320),
         curve: Curves.easeOutCubic,
       );
@@ -986,8 +992,9 @@ class _TranscriptState extends State<_Transcript> {
     if (_scroll.hasClients) {
       final position = _scroll.position;
       final average = _measuredAverageExtent() ?? _estimateExtent(index);
-      final top = MediaQuery.sizeOf(context).height * _padTopFraction;
-      final target = (top + average * index).clamp(
+      final viewport = MediaQuery.sizeOf(context).height;
+      final top = viewport * _padTopFraction;
+      final target = (top + average * index - viewport * 0.28).clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       );
@@ -1045,7 +1052,10 @@ class _TranscriptState extends State<_Transcript> {
       controller: _scroll,
       padding: EdgeInsets.only(
         top: top,
-        bottom: viewport * _TranscriptState._padBottomFraction,
+        bottom: viewport *
+            (widget.controlsVisible
+                ? _TranscriptState._padBottomControlsVisible
+                : _TranscriptState._padBottomControlsHidden),
         left: _gutter,
         right: _gutter,
       ),
@@ -1088,8 +1098,8 @@ class _TranscriptState extends State<_Transcript> {
                   color: active
                       ? Colors.white
                       : (i < widget.current
-                          ? const Color(0xFFA1A1AA).withValues(alpha: 0.42)
-                          : Colors.white.withValues(alpha: 0.85)),
+                          ? Colors.white.withValues(alpha: 0.55)
+                          : Colors.white.withValues(alpha: 0.88)),
                   fontSize: active ? _fontActive : _fontIdle,
                   height: _lineHeight,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w400,
@@ -1116,7 +1126,7 @@ class _TranscriptState extends State<_Transcript> {
             Colors.black,
             Colors.transparent,
           ],
-          stops: [0.0, 0.08, 0.90, 1.0],
+          stops: [0.0, 0.02, 0.94, 1.0],
         ).createShader(bounds);
       },
       blendMode: BlendMode.dstIn,
