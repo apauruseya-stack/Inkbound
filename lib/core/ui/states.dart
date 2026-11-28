@@ -91,24 +91,55 @@ class EmptyState extends StatelessWidget {
     final action = onAction;
     final hasAction = label != null && action != null;
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: AppColors.textTertiary),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center, style: AppText.body),
-          if (hasAction) ...[
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: action,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
               ),
-              child: Text(label, style: AppText.button.copyWith(color: Colors.white)),
+              child: Icon(icon, size: 26, color: AppColors.textSecondary),
             ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppText.body.copyWith(color: AppColors.textSecondary),
+            ),
+            if (hasAction) ...[
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: action,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.auraAmber,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                ),
+                child: Text(
+                  label,
+                  style: AppText.button.copyWith(
+                    color: Colors.black,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

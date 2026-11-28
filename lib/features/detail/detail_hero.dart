@@ -425,11 +425,6 @@ class _HeroCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The visible circle is 36dp, but the tap target is a full 48dp. Using an
-    // opaque GestureDetector (NOT an InkWell, which defers hit-testing to its
-    // painted child) so the whole 48dp square absorbs the tap — otherwise taps
-    // in the ring around the icon fall through to the banner's fullscreen
-    // gesture behind, which is what made the buttons feel unresponsive.
     return Semantics(
       button: true,
       label: semanticLabel,
@@ -441,12 +436,14 @@ class _HeroCircleButton extends StatelessWidget {
           height: 48,
           child: Center(
             child: Container(
-              decoration: const BoxDecoration(
-                color: Color(0x66000000),
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.48),
                 shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
               ),
-              padding: const EdgeInsets.all(8),
-              child: Icon(icon, color: Colors.white, size: 20),
+              child: Icon(icon, color: Colors.white, size: 19),
             ),
           ),
         ),
@@ -456,7 +453,7 @@ class _HeroCircleButton extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Full-width WHITE Play button (black label) — Netflix-style. Rounded ~8.
+// Full-width editorial pill Play / Read button (rounded 22).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _PlayButton extends StatelessWidget {
@@ -468,37 +465,36 @@ class _PlayButton extends StatelessWidget {
   });
   final String label;
   final VoidCallback? onPressed;
-
-  /// The episode list hasn't arrived yet. The button can't act, but dimming
-  /// it would say "there is nothing to play" — which isn't known yet — so it
-  /// keeps its normal look while the Episodes tab shows the skeleton.
   final bool loading;
-
-  /// Reading types (manga/novel) show a book icon instead of the play glyph.
   final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final isReading = icon == Icons.menu_book_rounded;
+    final bg = isReading ? AppColors.auraAmber : Colors.white;
     return Opacity(
       opacity: enabled || loading ? 1.0 : 0.4,
       child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
+        color: bg,
+        borderRadius: BorderRadius.circular(22),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(22),
           onTap: onPressed,
           child: SizedBox(
-            height: 52,
+            height: 50,
             width: double.infinity,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, color: Colors.black, size: 26),
+                Icon(icon, color: Colors.black, size: isReading ? 22 : 26),
                 const SizedBox(width: 8),
                 Text(
                   label,
-                  style: AppText.button.copyWith(color: Colors.black),
+                  style: AppText.button.copyWith(
+                    color: Colors.black,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ],
             ),
@@ -510,8 +506,7 @@ class _PlayButton extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Full-width GRAY Download button (surface2, white label) — Netflix-style.
-// Downloads aren't implemented yet, so it just snacks.
+// Full-width elevated obsidian Download button (rounded 22, hairline border).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DownloadButton extends StatelessWidget {
@@ -521,41 +516,46 @@ class _DownloadButton extends StatelessWidget {
     this.loading = false,
   });
   final String label;
-
-  /// Null disables the button, dimmed the same way [_PlayButton] dims — the
-  /// two sit stacked, so they have to read as disabled the same way.
   final VoidCallback? onPressed;
-
-  /// See [_PlayButton.loading] — same rule, same reason.
   final bool loading;
 
   @override
   Widget build(BuildContext context) {
     return Opacity(
       opacity: onPressed != null || loading ? 1.0 : 0.4,
-      child: Material(
-        color: AppColors.surface2,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onPressed,
-          child: SizedBox(
-            height: 52,
-            width: double.infinity,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.file_download_outlined,
-                  color: Colors.white,
-                  size: 24,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: AppText.button.copyWith(color: Colors.white),
-                ),
-              ],
+      child: Container(
+        decoration: BoxDecoration(
+          color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(22),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: onPressed,
+            child: SizedBox(
+              height: 50,
+              width: double.infinity,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.file_download_outlined,
+                    color: AppColors.textPrimary,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: AppText.button.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

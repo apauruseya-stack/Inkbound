@@ -9,6 +9,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../../core/app_mode.dart';
 import '../../core/aniyomi/aniyomi_image_provider.dart';
 import '../../core/di/injector.dart';
+import '../../core/lnreader/lnreader_manager.dart';
 import '../../core/metadata/streaming_service.dart';
 import '../../core/zmode/tmdb_catalogue.dart';
 import '../../core/platform/apple_tv.dart';
@@ -55,6 +56,7 @@ import '../reader/manga_reader_screen.dart';
 import '../reader/novel_reader_screen.dart';
 import '../settings/streaming_services_screen.dart';
 import '../sources/aniyomi_repo_tab.dart' show kAniyomiReposBoxName;
+import '../sources/lnreader_sources_screen.dart';
 import '../sources/providers_hub_screen.dart';
 import '../sources/zangetsu_sources_screen.dart';
 import '../update/update_dialog.dart';
@@ -90,6 +92,9 @@ import 'home_screen_tv.dart';
 import 'lists_hub_screen.dart';
 import 'genres_screen.dart';
 import '../search/novel_global_search_screen.dart';
+import '../prototype/aura_shell_screen.dart';
+import '../prototype/aura_tokens.dart';
+import '../prototype/aura_widgets.dart';
 import 'search_screen.dart';
 import 'cubit/tracker_home_rows.dart' show releasedCount;
 import 'see_all_screen.dart';
@@ -123,8 +128,19 @@ class _HomeViewState extends State<_HomeView>
   /// Hero metadata cache: key = "sourceId:id". Futures are stored so they're
   /// never re-fetched on carousel rotation; pre-warmed when hero items load.
   final Map<String, Future<HeroMeta?>> _metaCache = {};
+  final Map<String, String> _heroSynopsisCache = {};
   bool _heroPrewarmed = false;
   bool _resumePrewarmed = false;
+
+  static const _auraFilters = [
+    'For You',
+    'Top Rated',
+    'Fantasy',
+    'Action',
+    'Completed',
+  ];
+  String _activeFilter = 'For You';
+  bool _scrolled = false;
 
   // ── Logo-strike mode transition ──────────────────────────────────────────
   // Tapping a mode card runs a full-screen overlay: the Inkbound mark springs
@@ -286,6 +302,13 @@ class _HomeViewState extends State<_HomeView>
         unawaited(_detailOf(m.url, m.sourceId, onPartial: settle).then(settle));
         final d = await first.future;
         if (d == null) return null;
+        final rawDesc = (d.description ?? '')
+            .replaceAll(RegExp(r'<[^>]*>'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        if (rawDesc.isNotEmpty) {
+          _heroSynopsisCache['${m.sourceId}:${m.id}'] = rawDesc;
+        }
         return HeroMeta(
           genres: d.genres,
           episodeCount: d.episodes.length,
@@ -345,7 +368,9 @@ class _HomeViewState extends State<_HomeView>
     // resolves them SEQUENTIALLY (so no request burst at TMDB) and caches both
     // in memory and on disk — so each logo is ready before its banner rotates
     // in (no pop-in), and it barely touches TMDB on later launches.
-    sl<TitleLogoService>().prefetch(items);
+    if (!kNovelOnly && sl.isRegistered<TitleLogoService>()) {
+      sl<TitleLogoService>().prefetch(items);
+    }
   }
 
   void _openDetail(MediaItem item) {
@@ -652,7 +677,7 @@ class _HomeViewState extends State<_HomeView>
                 alignment: Alignment.centerLeft,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => showMetadataSwitchSheet(context),
+                  onTap: kNovelOnly ? null : () => showMetadataSwitchSheet(context),
                   child: Padding(
                     // Only the padding is new: 22px of artwork is under the
                     // 48px minimum tap target, and vertical padding alone
@@ -688,7 +713,7 @@ class _HomeViewState extends State<_HomeView>
             const Spacer(),
             _headerDownloadButton(),
             _notificationBell(context),
-            const HomeSearchAction(),
+            if (!kNovelOnly) const HomeSearchAction(),
             const HomeNovelSearchAction(),
             // Rigid: a Flexible here would take a share of the leftover away
             // from the Spacer and put the actions back in the middle. The slot
@@ -1494,7 +1519,7 @@ class _HomeViewState extends State<_HomeView>
     };
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      padding: EdgeInsets.fromLTRB(16, kNovelOnly ? 8 : 4, 16, 10),
       child: Row(
         children: [
           // Search capsule pill
@@ -1517,7 +1542,7 @@ class _HomeViewState extends State<_HomeView>
               },
               child: Container(
                 height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
                   color: const Color(0x14FFFFFF),
                   borderRadius: BorderRadius.circular(23),
@@ -1533,7 +1558,7 @@ class _HomeViewState extends State<_HomeView>
                       color: Color(0xFFB8BED8),
                       size: 19,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         hint,
@@ -1551,7 +1576,7 @@ class _HomeViewState extends State<_HomeView>
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           // Sync / refresh pill
           GestureDetector(
             onTap: () {
@@ -1560,7 +1585,7 @@ class _HomeViewState extends State<_HomeView>
             },
             child: Container(
               height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: const Color(0x1F5BD3A8),
                 borderRadius: BorderRadius.circular(23),
@@ -1569,21 +1594,60 @@ class _HomeViewState extends State<_HomeView>
                   width: 1,
                 ),
               ),
-              child: Row(
+              child: const Row(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
+                children: [
                   Icon(
                     Icons.sync_rounded,
                     size: 18,
                     color: Color(0xFF5BD3A8),
                   ),
-                  SizedBox(width: 6),
+                  SizedBox(width: 5),
                   Text(
                     'Sync',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF5BD3A8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Launch Inkbound Aura interactive prototype
+          GestureDetector(
+            key: const ValueKey('launch_aura_prototype'),
+            onTap: () => Navigator.of(context).push(AuraShellScreen.route()),
+            child: Container(
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0x337B72FF), Color(0x2AF5B041)],
+                ),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(
+                  color: const Color(0x777B72FF),
+                  width: 1,
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 16,
+                    color: Color(0xFFF5B041),
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Aura',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFF7F8FC),
                     ),
                   ),
                 ],
@@ -1603,17 +1667,20 @@ class _HomeViewState extends State<_HomeView>
     // Borrowing the novel art keeps the card filled from the user's own reading.
     if (kNovelOnly) m = kOnlyMode;
     if (m == ContentMode.anime) {
-      if (!Hive.isBoxOpen(WatchHistory.boxName))
+      if (!Hive.isBoxOpen(WatchHistory.boxName)) {
         return (cover: null, headers: null);
+      }
       for (final e in sl<WatchHistory>().all()) {
         final c = e.thumbnail ?? e.cover;
-        if (c != null && c.isNotEmpty)
+        if (c != null && c.isNotEmpty) {
           return (cover: c, headers: e.coverHeaders);
+        }
       }
       return (cover: null, headers: null);
     }
-    if (!Hive.isBoxOpen(ReadHistory.boxName))
+    if (!Hive.isBoxOpen(ReadHistory.boxName)) {
       return (cover: null, headers: null);
+    }
     final type = m == ContentMode.manga
         ? ProviderType.manga
         : ProviderType.novel;
@@ -1843,9 +1910,510 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
+  String _auraGreeting([bool? incognito]) {
+    if (incognito ?? IncognitoMode.notifier.value) return 'INCOGNITO MODE';
+    final h = DateTime.now().hour;
+    if (h < 12) return 'GOOD MORNING';
+    if (h < 17) return 'GOOD AFTERNOON';
+    return 'GOOD EVENING';
+  }
+
+  bool _matchesAuraFilter(MediaItem item) {
+    switch (_activeFilter) {
+      case 'Top Rated':
+        return (item.score ?? 85) >= 85;
+      case 'Fantasy':
+        return item.genres.isEmpty ||
+            item.genres.any(
+              (g) =>
+                  g.toLowerCase().contains('fantasy') ||
+                  g.toLowerCase().contains('magic') ||
+                  g.toLowerCase().contains('isekai'),
+            );
+      case 'Action':
+        return item.genres.isEmpty ||
+            item.genres.any(
+              (g) =>
+                  g.toLowerCase().contains('action') ||
+                  g.toLowerCase().contains('progression') ||
+                  g.toLowerCase().contains('xianxia') ||
+                  g.toLowerCase().contains('system'),
+            );
+      case 'Completed':
+        return item.status == MediaStatus.completed;
+      default:
+        return true;
+    }
+  }
+
+  List<MediaItem> _filterAndDedupe(List<MediaItem> items, MediaItem? hero) {
+    var out = _activeFilter == 'For You'
+        ? items
+        : items.where(_matchesAuraFilter).toList();
+    if (_activeFilter == 'Top Rated') {
+      out = List<MediaItem>.of(out)
+        ..sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
+    }
+    if (out.isEmpty) out = items;
+    if (hero != null && out.length > 2) {
+      final heroKey = hero.title.trim().toLowerCase();
+      final deduped = out
+          .where((it) => it.title.trim().toLowerCase() != heroKey)
+          .toList();
+      if (deduped.length >= 2) return deduped;
+    }
+    return out;
+  }
+
+  List<MediaItem> _auraTopRankedItems(HomeState state, MediaItem? hero) {
+    final all = _getTopRankedItems(state);
+    final filtered = _filterAndDedupe(all, hero);
+    return filtered.take(10).toList();
+  }
+
+  ReadEntry? _latestNovelRead() {
+    if (!sl.isRegistered<ReadHistory>() ||
+        !Hive.isBoxOpen(ReadHistory.boxName)) {
+      return null;
+    }
+    final recents = sl<ReadHistory>().recent(
+      limit: 1,
+      type: ProviderType.novel,
+    );
+    return recents.isNotEmpty ? recents.first : null;
+  }
+
+  int _novelReadCount() {
+    if (!sl.isRegistered<ReadHistory>() ||
+        !Hive.isBoxOpen(ReadHistory.boxName)) {
+      return 0;
+    }
+    return sl<ReadHistory>()
+        .all()
+        .where((e) => e.type == ProviderType.novel)
+        .length;
+  }
+
+  Future<void> _resumeNovelWithAudio(ReadEntry e) async {
+    final chapter = Episode(
+      id: e.chapterId,
+      title: e.chapterNumber != null
+          ? 'Chapter ${e.chapterNumber!.toInt()}'
+          : 'Chapter',
+      number: e.chapterNumber,
+      url: e.chapterUrl,
+    );
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NovelReaderScreen(
+          sourceId: e.sourceId,
+          showId: e.showId,
+          showTitle: e.title,
+          cover: e.cover,
+          chapters: [chapter],
+          startIndex: 0,
+          resolveChapters: true,
+          openPlayerOnLoad: true,
+          resumeNarration: true,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _auraNowReadingSliver() {
+    if (!sl.isRegistered<ReadHistory>() ||
+        !Hive.isBoxOpen(ReadHistory.boxName)) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverToBoxAdapter(
+      child: ValueListenableBuilder(
+        valueListenable: Hive.box<Map>(ReadHistory.boxName).listenable(),
+        builder: (context, _, _) {
+          final entry = _latestNovelRead();
+          if (entry == null) return const SizedBox.shrink();
+          final progress = entry.total > 0
+              ? (entry.pos / entry.total).clamp(0.0, 1.0)
+              : 0.12;
+          final ch = entry.chapterNumber != null
+              ? 'Chapter ${entry.chapterNumber!.toInt()}'
+              : 'Continue Chapter';
+          return AuraNowReadingBento(
+            title: entry.title,
+            chapterLabel: ch,
+            subtitle: _repo.displayName(entry.sourceId),
+            progress: progress,
+            coverUrl: entry.cover,
+            headers: entry.coverHeaders,
+            itemId: entry.showId,
+            onContinue: () => _resumeReading(entry),
+            onListen: () => _resumeNovelWithAudio(entry),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _auraFilterStrip() => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: SizedBox(
+      height: 38,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: HomeSourceSwitcherSlot(),
+            ),
+            for (final f in _auraFilters) _auraFilterPill(f),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _auraFilterPill(String label) {
+    final active = _activeFilter == label;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: () => setState(() => _activeFilter = label),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? AuraTokens.amber : AuraTokens.surface,
+            borderRadius: BorderRadius.circular(19),
+            border: Border.all(
+              color: active ? AuraTokens.amber : AuraTokens.glassBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AuraTokens.label(
+              12,
+              active ? Colors.black : AuraTokens.textSecondary,
+            ).copyWith(fontWeight: active ? FontWeight.w800 : FontWeight.w600),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _auraHeader(BuildContext context) {
+    Widget bellButton(bool unseen) => AuraHeaderIconButton(
+      icon: Icons.notifications_none_rounded,
+      tooltip: context.l10n.notifications,
+      badgeDot: unseen,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const SubscriptionsScreen()),
+      ),
+    );
+
+    final actions = <Widget>[
+      AuraHeaderIconButton(
+        icon: Icons.search_rounded,
+        tooltip: 'Search novels',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const NovelGlobalSearchScreen(),
+          ),
+        ),
+      ),
+      AuraHeaderIconButton(
+        icon: Icons.download_rounded,
+        tooltip: context.l10n.downloads,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+        ),
+      ),
+      if (Hive.isBoxOpen(AnnouncementStore.boxName))
+        ValueListenableBuilder(
+          valueListenable: Hive.box(AnnouncementStore.boxName).listenable(),
+          builder: (_, _, _) =>
+              bellButton(AnnouncementStore().unseenCount() > 0),
+        )
+      else
+        bellButton(false),
+    ];
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: IncognitoMode.notifier,
+      builder: (_, incognito, _) => AuraGlassHeader(
+        title: 'Inkbound',
+        subtitle: _auraGreeting(incognito),
+        scrolled: _scrolled,
+        actions: actions,
+      ),
+    );
+  }
+
+  Widget _auraRowSliver(HomeRow row, MediaItem? hero) => switch (row) {
+    LocalContinueHomeRow() =>
+      _novelReadCount() > 1
+          ? ContinueSection(
+              onResume: _resume,
+              onLongPress: _showContinueInfo,
+              onSeeAll: _openHistory,
+              onResumeReading: _resumeReading,
+              onLongPressReading: _showContinueReadingInfo,
+            )
+          : const SliverToBoxAdapter(child: SizedBox.shrink()),
+    ProviderHomeRow(:final section) => _auraSectionSliver(section, hero),
+    _ => _homeRowSliver(row),
+  };
+
+  Widget _auraSectionSliver(HomeSection section, MediaItem? hero) {
+    final items = _filterAndDedupe(section.items, hero);
+    if (items.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AuraSectionHeader(
+            title: section.title,
+            onSeeAll: () => _openSeeAll(section),
+          ),
+          SizedBox(
+            height: 222,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) => AuraPosterCard(
+                item: items[i],
+                onTap: () => _openDetail(items[i]),
+                onLongPress: () => _showInfo(items[i]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+
+  Widget _auraTopRankedSliver(List<MediaItem> ranked) => SliverToBoxAdapter(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AuraSectionHeader(title: _topRankedTitle(), badge: 'HOT'),
+        SizedBox(
+          height: 214,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: ranked.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (_, i) => AuraRankedCard(
+              rank: i + 1,
+              item: ranked[i],
+              onTap: () => _openDetail(ranked[i]),
+              onLongPress: () => _showInfo(ranked[i]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (sl<AppMode>().isTv) return const HomeScreenTv();
+    if (!kNovelOnly) return _legacyBuild(context);
+    return _auraBuild(context);
+  }
+
+  Widget _auraBuild(BuildContext context) {
+    return BlocListener<ActiveSourceCubit, String>(
+      listenWhen: (prev, curr) => prev != curr,
+      listener: (context, _) {
+        if (!mounted) return;
+        _metaCache.clear();
+        _heroSynopsisCache.clear();
+        _heroPrewarmed = false;
+        context.read<HomeCubit>().load(reset: true);
+      },
+      child: Scaffold(
+        backgroundColor: AuraTokens.bg,
+        body: Stack(
+          children: [
+            // GPU-cheap Midnight Ink ambient radial glow
+            Positioned(
+              top: -80,
+              left: -40,
+              right: -40,
+              height: 360,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: const Alignment(0, -0.45),
+                      radius: 0.95,
+                      colors: [
+                        AuraTokens.indigo.withValues(alpha: 0.24),
+                        AuraTokens.amber.withValues(alpha: 0.08),
+                        AuraTokens.bg.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                final next = n.metrics.pixels > 14;
+                if (next != _scrolled) setState(() => _scrolled = next);
+                return false;
+              },
+              child: RefreshIndicator(
+                color: AuraTokens.amber,
+                backgroundColor: AuraTokens.surface,
+                edgeOffset: MediaQuery.paddingOf(context).top + 74,
+                onRefresh: () => context.read<HomeCubit>().load(),
+                child: BlocBuilder<HomeCubit, HomeState>(
+                  builder: (context, state) {
+                    final sections = state.sections ?? const <HomeSection>[];
+                    final showSkeletons = state.loading && sections.isEmpty;
+                    final loadedEmpty =
+                        !state.loading &&
+                        state.sections != null &&
+                        state.sections!.isEmpty;
+                    final noSourceForMode =
+                        sl.isRegistered<LnReaderManager>() &&
+                        sl<LnReaderManager>().installedSources.isEmpty;
+                    final heroItems = state.heroItems;
+                    final MediaItem? hero =
+                        (heroItems.isNotEmpty && !noSourceForMode)
+                        ? heroItems.firstWhere(
+                            _matchesAuraFilter,
+                            orElse: () => heroItems.first,
+                          )
+                        : null;
+                    if (hero != null) _prewarmHeroMeta(heroItems);
+                    final ranked = (!showSkeletons && !noSourceForMode && !loadedEmpty)
+                        ? _auraTopRankedItems(state, hero)
+                        : const <MediaItem>[];
+
+                    return CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: MediaQuery.paddingOf(context).top + 74,
+                          ),
+                        ),
+                        if (!noSourceForMode)
+                          SliverToBoxAdapter(child: _auraFilterStrip()),
+                        if (!noSourceForMode) _auraNowReadingSliver(),
+                        if (hero != null)
+                          SliverToBoxAdapter(
+                            child: FutureBuilder<HeroMeta?>(
+                              future: _heroMeta(hero),
+                              builder: (context, snap) {
+                                final key = '${hero.sourceId}:${hero.id}';
+                                return AuraHeroSpotlight(
+                                  item: hero,
+                                  inList: _myList.contains(hero),
+                                  synopsis: _heroSynopsisCache[key],
+                                  onRead: () => _openDetail(hero),
+                                  onToggleList: () => showListStatusSheet(
+                                    context,
+                                    item: hero,
+                                    onChanged: () {
+                                      if (mounted) setState(() {});
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        if (ranked.length >= 3) _auraTopRankedSliver(ranked),
+                        if (!showSkeletons && !noSourceForMode)
+                          if (state.rows case final rows?)
+                            ...rows.map((r) => _auraRowSliver(r, hero))
+                          else
+                            ...sections.map(
+                              (s) => _auraSectionSliver(s, hero),
+                            ),
+                        if (showSkeletons && !noSourceForMode)
+                          ...List.generate(
+                            3,
+                            (_) => const SliverToBoxAdapter(
+                              child: RowSkeleton(),
+                            ),
+                          )
+                        else if (noSourceForMode || loadedEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: HomeLoadedEmptyView(
+                              offline: state.offline,
+                              mode: sl<ContentModeCubit>().state,
+                              sourceName: 'Novel sources',
+                              isMetadataProvider: false,
+                              rateLimitedSeconds: state.rateLimitedSeconds,
+                              onRetry: () =>
+                                  context.read<HomeCubit>().load(reset: true),
+                              onInstallSources: () =>
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const LnReaderSourcesScreen(),
+                                    ),
+                                  ),
+                              cloudflareUrl: state.cloudflareUrl,
+                              onSolveCloudflare: state.cloudflareUrl == null
+                                  ? null
+                                  : () async {
+                                      await MihonExtensionService
+                                          .solveCloudflare(
+                                        state.cloudflareUrl!,
+                                      );
+                                      if (context.mounted) {
+                                        context.read<HomeCubit>().load(
+                                          reset: true,
+                                        );
+                                      }
+                                    },
+                            ),
+                          ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: MediaQuery.paddingOf(context).bottom + 96,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _auraHeader(context),
+            ),
+            if (_slashing) _slashOverlay(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _legacyBuild(BuildContext context) {
 
     return BlocListener<ActiveSourceCubit, String>(
       listenWhen: (prev, curr) => prev != curr,
@@ -1914,13 +2482,18 @@ class _HomeViewState extends State<_HomeView>
                   // `mihon:`/`lnr:` source, so the active-source prefix check
                   // would wrongly call a fetch that just succeeded "no sources".
                   final activeId = context.read<ActiveSourceCubit>().state;
-                  final noSourceForMode = ZModePrefs.enabled
-                      ? false
-                      : switch (sl<ContentModeCubit>().state) {
-                          ContentMode.manga => !activeId.startsWith('mihon:'),
-                          ContentMode.novel => !activeId.startsWith('lnr:'),
-                          ContentMode.anime => false,
-                        };
+                  final noSourceForMode = kNovelOnly
+                      ? (sl.isRegistered<LnReaderManager>() &&
+                            sl<LnReaderManager>().installedSources.isEmpty)
+                      : (ZModePrefs.enabled
+                            ? false
+                            : switch (sl<ContentModeCubit>().state) {
+                                ContentMode.manga =>
+                                  !activeId.startsWith('mihon:'),
+                                ContentMode.novel =>
+                                  !activeId.startsWith('lnr:'),
+                                ContentMode.anime => false,
+                              });
                   return CustomScrollView(
                     slivers: [
                       // ── Hero + floating header (first sliver) ─────────────────
@@ -1962,10 +2535,10 @@ class _HomeViewState extends State<_HomeView>
                       ),
 
                       // ── Mode cards, and Schedule ──────────────────────────────
-                      // Unconditional: _modeCards drops the mode switchers
-                      // itself under Z Mode and keeps Schedule, which has no
-                      // other entry point since it left the dock.
-                      SliverToBoxAdapter(child: _modeCards()),
+                      // Novel-only Inkbound removes the Lists & Genres card row
+                      // from Home (My List sits in the dock; Search sits right
+                      // below the hero). Non-novel builds keep [_modeCards].
+                      if (!kNovelOnly) SliverToBoxAdapter(child: _modeCards()),
 
                       // ── Search & Sync Capsule Bar ────────────────────────────
                       SliverToBoxAdapter(child: _searchSyncBar()),
@@ -2021,26 +2594,20 @@ class _HomeViewState extends State<_HomeView>
                           child: HomeLoadedEmptyView(
                             offline: state.offline,
                             mode: sl<ContentModeCubit>().state,
-                            // Name whatever ACTUALLY answered: in Z Mode the
-                            // rows come from AniList/MAL/TMDB/Simkl, not the
-                            // active source, so blaming the source was simply
-                            // pointing at the wrong thing. The router hands
-                            // back the right name in either mode.
-                            sourceName: _repo.displayName(_repo.sourceId),
-                            // A metadata catalogue, not an installed source —
-                            // the "switch source at the top" advice does not
-                            // apply to it.
-                            isMetadataProvider:
-                                _repo.sourceId == ZmodeIds.sourceId,
+                            sourceName: kNovelOnly
+                                ? 'Novel sources'
+                                : _repo.displayName(_repo.sourceId),
+                            isMetadataProvider: kNovelOnly
+                                ? false
+                                : _repo.sourceId == ZmodeIds.sourceId,
                             rateLimitedSeconds: state.rateLimitedSeconds,
                             onRetry: () =>
                                 context.read<HomeCubit>().load(reset: true),
-                            // No-source guide points at the Providers hub (all
-                            // ecosystems); the source-returned-nothing case
-                            // (_SourceUnavailable) keeps its retry.
                             onInstallSources: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) => const ProvidersHubScreen(),
+                                builder: (_) => kNovelOnly
+                                    ? const LnReaderSourcesScreen()
+                                    : const ProvidersHubScreen(),
                               ),
                             ),
                             // Cloudflare-blocked (Mihon) source: offer the visible
@@ -2245,7 +2812,8 @@ class HomeLoadedEmptyView extends StatelessWidget {
     // streaming extensions are only needed at play time, so an empty home
     // here means the catalogue fetch failed, not "nothing installed". His
     // guard, kept on top of this screen.
-    if (!ZModePrefs.enabled && !hasSourcesFor(mode)) {
+    if ((kNovelOnly && mode == ContentMode.novel && !hasSourcesFor(mode)) ||
+        (!ZModePrefs.enabled && !hasSourcesFor(mode))) {
       return _NoSourcesGuide(mode: mode, onBrowse: onInstallSources);
     }
     return _SourceUnavailable(

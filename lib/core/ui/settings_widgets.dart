@@ -6,12 +6,10 @@ import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../tv/tv_back_button.dart';
 import '../tv/tv_list_focusable.dart';
+import 'aura_chrome.dart';
 
-/// Compact, flat app bar for pushed settings screens — an 18px title with a
-/// bottom hairline, matching the in-tab section header so drilling deeper keeps
-/// the same header. Inherits the transparent/flat [AppBarTheme].
-/// Set [showBack] false when the screen is a nav-shell TAB rather than a pushed
-/// page — there's nothing to pop back to, and the implicit arrow would be dead.
+/// Compact, sleek app bar for pushed settings/sub screens — frosted glass back
+/// pill on phone and clean hairline, keeping TV [TvBackButton] intact.
 PreferredSizeWidget settingsAppBar(
   String title, {
   List<Widget>? actions,
@@ -19,9 +17,22 @@ PreferredSizeWidget settingsAppBar(
 }) {
   final tvBack = showBack && _isTvDevice();
   return AppBar(
-    titleSpacing: tvBack ? 8 : (showBack ? 4 : 16),
-    automaticallyImplyLeading: showBack && !tvBack,
-    toolbarHeight: tvBack ? 72 : kToolbarHeight,
+    titleSpacing: tvBack ? 8 : (showBack ? 8 : 16),
+    leadingWidth: showBack && !tvBack ? 58 : null,
+    automaticallyImplyLeading: false,
+    toolbarHeight: tvBack ? 72 : 60,
+    leading: showBack && !tvBack
+        ? Builder(
+            builder: (context) => Center(
+              child: AuraActionPill(
+                icon: Icons.arrow_back_ios_new_rounded,
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                margin: const EdgeInsets.only(left: 12),
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+          )
+        : null,
     title: tvBack
         ? Row(
             children: [
@@ -37,11 +48,21 @@ PreferredSizeWidget settingsAppBar(
               ),
             ],
           )
-        : Text(title, style: AppText.barTitle),
+        : Text(
+            title,
+            style: AppText.barTitle.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.35,
+            ),
+          ),
     actions: actions,
-    bottom: const PreferredSize(
-      preferredSize: Size.fromHeight(1),
-      child: Divider(height: 1, thickness: 1, color: AppColors.hairline),
+    bottom: PreferredSize(
+      preferredSize: const Size.fromHeight(1),
+      child: Divider(
+        height: 1,
+        thickness: 1,
+        color: Colors.white.withValues(alpha: 0.06),
+      ),
     ),
   );
 }
@@ -132,18 +153,32 @@ class SettingsTile extends StatelessWidget {
     }
 
     final body = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       child: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: 38,
+            height: 38,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: accented
-                  ? AppColors.accent.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
+              gradient: accented
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        AppColors.accent.withValues(alpha: 0.24),
+                        AppColors.accent.withValues(alpha: 0.10),
+                      ],
+                    )
+                  : null,
+              color: accented ? null : Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: accented
+                    ? AppColors.accent.withValues(alpha: 0.28)
+                    : Colors.white.withValues(alpha: 0.07),
+                width: 1,
+              ),
             ),
             child: Icon(
               icon,
@@ -163,17 +198,18 @@ class SettingsTile extends StatelessWidget {
                     color: fg ?? AppColors.textPrimary,
                     fontWeight: FontWeight.w600,
                     fontSize: 15.5,
+                    letterSpacing: -0.15,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 2.5),
                   Text(
                     subtitle!,
                     style: AppText.caption.copyWith(
                       color: AppColors.textSecondary,
-                      fontSize: 12.8,
+                      fontSize: 12.6,
                     ),
                     maxLines: subtitleMaxLines,
                     overflow: subtitleMaxLines == null
@@ -223,10 +259,14 @@ class SettingsCard extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
         rows.add(
-          const Padding(
-            // Inset past the 34px icon tile so the divider starts at the text.
-            padding: EdgeInsets.only(left: 63),
-            child: Divider(height: 1, thickness: 1, color: AppColors.hairline),
+          Padding(
+            // Inset past the 38px icon tile so the divider starts at the text.
+            padding: const EdgeInsets.only(left: 67),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: Colors.white.withValues(alpha: 0.06),
+            ),
           ),
         );
       }
@@ -241,9 +281,18 @@ class SettingsCard extends StatelessWidget {
       // TV focus pills/borders paint outside the row bounds — do not clip.
       clipBehavior: isTv ? Clip.none : Clip.antiAlias,
       decoration: BoxDecoration(
-        // Dark card fill; icon tiles use a light overlay to still read on it.
-        color: AppColors.settingsCard,
-        borderRadius: BorderRadius.circular(16),
+        // Elevated Midnight Ink card surface with a subtle glass hairline border
+        // on phone; TV keeps its clean matte card behind D-pad focus pills.
+        color: isTv
+            ? AppColors.settingsCard
+            : Color.lerp(AppColors.bg, AppColors.surface, 0.78)!,
+        borderRadius: BorderRadius.circular(isTv ? 16 : 18),
+        border: isTv
+            ? null
+            : Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+                width: 1,
+              ),
       ),
       // Tiny inset so first/last pill fills aren't flush against the card edge.
       padding: isTv ? const EdgeInsets.symmetric(vertical: 4) : EdgeInsets.zero,
@@ -273,17 +322,34 @@ class SettingsSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(28, first ? 4 : 22, 22, 9),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          fontFamily: AppText.fontFamily,
-          fontFamilyFallback: AppText.fontFamilyFallback,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
-          color: muted ? AppColors.textTertiary : AppColors.accent,
-        ),
+      padding: EdgeInsets.fromLTRB(24, first ? 4 : 22, 22, 9),
+      child: Row(
+        children: [
+          if (!muted) ...[
+            Container(
+              width: 5,
+              height: 5,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(
+                color: AppColors.accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+          Expanded(
+            child: Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                fontFamily: AppText.fontFamily,
+                fontFamilyFallback: AppText.fontFamilyFallback,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: muted ? AppColors.textTertiary : AppColors.accent,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

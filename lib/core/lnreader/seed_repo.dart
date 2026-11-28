@@ -126,34 +126,75 @@ class LnReaderSeedRepo {
     }
   }
 
+  /// Popular English novel sources shown first in onboarding and installed
+  /// in the opening batch so readers have working sources within seconds.
+  static const List<String> popularSourceOrder = [
+    'novelfire',
+    'novelarchive',
+    'chikari',
+    'fansmtl',
+    'freewebnovel',
+    'royalroad',
+    'scribblehub',
+    'wuxiaworld',
+    'lightnovelpub',
+    'novelbin',
+    'readnovelfull',
+    'novelfull',
+    'ranobes',
+    'webnovel',
+  ];
+
+  /// Lowercases [raw] and keeps only ASCII letters and digits so minor name
+  /// formatting differences (`NovelFire`, `NovelFire.net`) match reliably.
+  static String normalizeSourceName(String raw) {
+    final out = StringBuffer();
+    for (final unit in raw.toLowerCase().runes) {
+      if ((unit >= 0x61 && unit <= 0x7a) || (unit >= 0x30 && unit <= 0x39)) {
+        out.writeCharCode(unit);
+      }
+    }
+    return out.toString();
+  }
+
+  /// Rank in [popularSourceOrder] (0 = top pick), or -1 when not in the list.
+  static int popularRank(LnReaderPluginMeta meta) {
+    final nameKey = normalizeSourceName(meta.name);
+    final idKey = normalizeSourceName(meta.id);
+    for (var i = 0; i < popularSourceOrder.length; i++) {
+      final target = popularSourceOrder[i];
+      if (nameKey == target || idKey == target || nameKey.contains(target)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   /// Installs every [defaultLanguage] source from [indexUrl] that isn't
   /// already installed at the same or a newer version.
   ///
-  /// Returns the ids it wrote. Deliberately all-or-nothing per plugin and
-  /// resumable across launches: it walks the index in order, skips what is
-  /// already current, and stops at the first hard failure rather than retrying
-  /// 162 times against a network that is down. A run interrupted by the app
-  /// being killed simply resumes next time it is invoked, because "already
-  /// installed" is read from the box rather than from in-memory progress.
-  ///
-  /// **Not** run at boot. Seeding the index is inline and free (the Sources
-  /// screen can list the catalogue immediately), but installing ~162 plugins is
-  /// ~2.3 MB of downloads and a couple of minutes of network on a fresh install,
-  /// spent on sources the user may never open. It is offered from the Sources
-  /// screen instead, which is also where the user can see what they are getting.
+  /// Returns the ids it wrote. Deliberately resumable across launches: it skips
+  /// what is already current and can resume seamlessly if interrupted because
+  /// "already installed" is read from the box rather than from memory.
   static Future<List<String>> installLanguage(
     LnReaderExtensionService service, {
     String language = defaultLanguage,
     void Function(int completed, int total)? onProgress,
     int concurrency = 8,
+    List<LnReaderPluginMeta>? preFetchedIndex,
+    bool prioritizePopular = false,
   }) async {
     final written = <String>[];
     List<LnReaderPluginMeta> index;
-    try {
-      index = await service.fetchIndex(indexUrl);
-    } catch (e) {
-      debugPrint('[lnreader] seed index fetch failed: $e');
-      return written;
+    if (preFetchedIndex != null) {
+      index = preFetchedIndex;
+    } else {
+      try {
+        index = await service.fetchIndex(indexUrl);
+      } catch (e) {
+        debugPrint('[lnreader] seed index fetch failed: $e');
+        return written;
+      }
     }
 
     final wanted = index
@@ -183,12 +224,24 @@ class LnReaderSeedRepo {
 
     if (toInstall.isEmpty) return written;
 
+    if (prioritizePopular) {
+      toInstall.sort((a, b) {
+        final ra = popularRank(a);
+        final rb = popularRank(b);
+        if (ra != -1 && rb != -1) return ra.compareTo(rb);
+        if (ra != -1) return -1;
+        if (rb != -1) return 1;
+        return 0;
+      });
+    }
+
     onProgress?.call(0, toInstall.length);
 
     // Parallel chunked downloads drastically accelerate extension repo
     // installation from minutes to seconds, while streaming progress.
     final batchSize = concurrency.clamp(1, 16);
     var cursor = 0;
+    var completed = 0;
     while (cursor < toInstall.length) {
       final end = (cursor + batchSize < toInstall.length)
           ? cursor + batchSize
@@ -203,7 +256,8 @@ class LnReaderSeedRepo {
             // One dead site must not abandon the other 156. Log and move on.
             debugPrint('[lnreader] seed: ${meta.id} failed: $e');
           } finally {
-            onProgress?.call(written.length, toInstall.length);
+            completed++;
+            onProgress?.call(completed, toInstall.length);
           }
         }),
       );

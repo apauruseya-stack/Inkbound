@@ -450,7 +450,7 @@ class _SourceListViewState extends State<_SourceListView> {
                   : DecoratedBox(
                       key: ValueKey(_active),
                       decoration: BoxDecoration(
-                        color: AppColors.accent,
+                        color: AppColors.auraAmber,
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: const [
                           BoxShadow(
@@ -469,7 +469,8 @@ class _SourceListViewState extends State<_SourceListView> {
                             _active!,
                             style: AppText.largeTitle.copyWith(
                               fontSize: 20,
-                              color: Colors.white,
+                              color: Colors.black,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
@@ -483,62 +484,105 @@ class _SourceListViewState extends State<_SourceListView> {
   }
 
   Widget _header(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
-    child: Text(
-      title.toUpperCase(),
-      style: AppText.caption.copyWith(
-        color: AppColors.textTertiary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.8,
-      ),
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+    child: Row(
+      children: [
+        Container(
+          width: 5,
+          height: 5,
+          margin: const EdgeInsets.only(right: 8),
+          decoration: const BoxDecoration(
+            color: AppColors.auraAmber,
+            shape: BoxShape.circle,
+          ),
+        ),
+        Text(
+          title.toUpperCase(),
+          style: AppText.caption.copyWith(
+            color: AppColors.auraAmber,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.0,
+          ),
+        ),
+      ],
     ),
   );
 
-  Widget _row(SourceRow s) => ListTile(
-    // Trimmed on the right only: ListTile's default 16 each side stacked on
-    // top of the rail's gutter and pushed the chevron well clear of the edge.
-    contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-    // sourceRowName strips the ecosystem tag so the letter fallback is the
-    // source's own initial, not "C" for every CloudStream row.
-    // Hero-shared with the source screen's header tile (same tag there), so
-    // opening a source zooms its logo instead of cutting to it.
-    leading: Hero(
-      tag: 'source-icon:${s.id}',
-      child: SourceIconTile(name: sourceRowName(s.label), icon: s.icon),
-    ),
-    title: Text(
-      s.label,
-      style: AppText.body,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-    subtitle: (s.repo == null || s.repo!.isEmpty)
-        ? null
-        : Text(
-            s.repo!,
-            style: AppText.caption,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+  Widget _row(SourceRow s) {
+    final pinned = widget.pinnedSet.contains(s.id);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 3, 10, 3),
+      child: Material(
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.80),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: pinned
+                ? AppColors.auraAmber.withValues(alpha: 0.25)
+                : Colors.white.withValues(alpha: 0.07),
           ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.pinnedSet.contains(s.id))
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Icon(
-              Icons.push_pin,
-              size: 15,
-              color: AppColors.textTertiary,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => widget.onBrowse(s.id, s.label),
+          onLongPress: () => PinnedSources.toggle(s.id),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+            child: Row(
+              children: [
+                Hero(
+                  tag: 'source-icon:${s.id}',
+                  child: SourceIconTile(
+                    name: sourceRowName(s.label),
+                    icon: s.icon,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.label,
+                        style: AppText.body.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (s.repo != null && s.repo!.isNotEmpty)
+                        Text(
+                          s.repo!,
+                          style: AppText.caption.copyWith(fontSize: 11.5),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                if (pinned)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: Icon(
+                      Icons.push_pin_rounded,
+                      size: 15,
+                      color: AppColors.auraAmber,
+                    ),
+                  ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textTertiary,
+                  size: 20,
+                ),
+              ],
             ),
           ),
-        Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
-      ],
-    ),
-    onTap: () => widget.onBrowse(s.id, s.label),
-    // Same gesture as the switcher, so there is one thing to learn.
-    onLongPress: () => PinnedSources.toggle(s.id),
-  );
+        ),
+      ),
+    );
+  }
 }
 
 /// The letters down the right edge. Tap or drag to jump.
@@ -759,15 +803,27 @@ class _InstallNovelSourcesPrompt extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.auto_stories_outlined,
-              size: 40,
-              color: AppColors.textSecondary,
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: const Icon(
+                Icons.auto_stories_outlined,
+                size: 32,
+                color: AppColors.auraAmber,
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Text(
               'No novel sources installed',
-              style: AppText.body.copyWith(color: AppColors.textPrimary),
+              style: AppText.headline.copyWith(
+                color: AppColors.textPrimary,
+                fontSize: 17,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -784,8 +840,22 @@ class _InstallNovelSourcesPrompt extends StatelessWidget {
                   builder: (_) => const LnReaderSourcesScreen(),
                 ),
               ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.auraAmber,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+              ),
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add novel sources'),
+              label: const Text(
+                'Add novel sources',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
           ],
         ),

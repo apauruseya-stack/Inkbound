@@ -3,40 +3,47 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../detail/detail_screen.dart';
 import 'browse_source_screen.dart';
 import 'novel_global_search_cubit.dart';
 
 /// Search every installed novel source for one title.
-///
-/// Separate from the general search screen on purpose. That one answers "what
-/// can I find on the source I am looking at", and its scope follows whatever
-/// mode Home is in - which means a reader who wants to know which of their
-/// sources carries a book cannot get an answer from it without first changing
-/// mode, and often cannot get it at all. This one is pinned to novels.
-///
-/// The general Home search is untouched and still does its own job.
 class NovelGlobalSearchScreen extends StatelessWidget {
-  const NovelGlobalSearchScreen({super.key});
+  const NovelGlobalSearchScreen({super.key, this.initialQuery});
+
+  final String? initialQuery;
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => NovelGlobalSearchCubit(),
-      child: const _NovelGlobalSearchView(),
+      create: (_) {
+        final cubit = NovelGlobalSearchCubit();
+        final q = initialQuery?.trim();
+        if (q != null && q.isNotEmpty) {
+          cubit.search(q);
+        }
+        return cubit;
+      },
+      child: _NovelGlobalSearchView(initialQuery: initialQuery),
     );
   }
 }
 
 class _NovelGlobalSearchView extends StatefulWidget {
-  const _NovelGlobalSearchView();
+  const _NovelGlobalSearchView({this.initialQuery});
+
+  final String? initialQuery;
 
   @override
   State<_NovelGlobalSearchView> createState() => _NovelGlobalSearchViewState();
 }
 
 class _NovelGlobalSearchViewState extends State<_NovelGlobalSearchView> {
-  final _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialQuery ?? '',
+  );
   final _focus = FocusNode();
 
   @override
@@ -50,35 +57,28 @@ class _NovelGlobalSearchViewState extends State<_NovelGlobalSearchView> {
   Widget build(BuildContext context) {
     final cubit = context.read<NovelGlobalSearchCubit>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Search novels')),
-      body: SafeArea(
+      backgroundColor: AppColors.bg,
+      body: AuraAmbientCanvas(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                textInputAction: TextInputAction.search,
-                onChanged: cubit.queryChanged,
-                onSubmitted: cubit.search,
-                decoration: InputDecoration(
-                  hintText: 'Search every novel source',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _controller.text.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () {
-                            _controller.clear();
-                            cubit.search('');
-                          },
-                        ),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
+            const AuraPageHeader(
+              eyebrow: 'GLOBAL SEARCH',
+              title: 'Search Novels.',
+              showBack: true,
+            ),
+            AuraSearchBar(
+              controller: _controller,
+              focusNode: _focus,
+              hintText: 'Search every novel source',
+              onChanged: (v) {
+                setState(() {});
+                cubit.queryChanged(v);
+              },
+              onSubmitted: cubit.search,
+              onClear: () => cubit.search(''),
             ),
             const _ScopeFilters(),
+            const SizedBox(height: 6),
             Expanded(
               child: BlocBuilder<NovelGlobalSearchCubit, NovelGlobalSearchState>(
                 builder: (context, state) => _Body(state: state, cubit: cubit),
@@ -92,10 +92,6 @@ class _NovelGlobalSearchViewState extends State<_NovelGlobalSearchView> {
 }
 
 /// All / Pinned / Has results.
-///
-/// Not decoration: "all of them" and "the ones I chose" are different questions
-/// with different answers, and hiding the second is how a long list of sources
-/// becomes unreadable.
 class _ScopeFilters extends StatelessWidget {
   const _ScopeFilters();
 
@@ -105,52 +101,32 @@ class _ScopeFilters extends StatelessWidget {
     return BlocBuilder<NovelGlobalSearchCubit, NovelGlobalSearchState>(
       buildWhen: (a, b) =>
           a.pinnedOnly != b.pinnedOnly || a.hideEmpty != b.hideEmpty,
-      builder: (context, state) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      builder: (context, state) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
         child: Row(
           children: [
-            _Chip(
+            AuraFilterPill(
               label: 'All sources',
               selected: !state.pinnedOnly,
               onTap: () => cubit.setPinnedOnly(false),
             ),
-            const SizedBox(width: 8),
-            _Chip(
+            AuraFilterPill(
               label: 'Pinned',
               selected: state.pinnedOnly,
               onTap: () => cubit.setPinnedOnly(true),
             ),
-            const SizedBox(width: 8),
-            _Chip(
+            AuraFilterPill(
               label: 'Has results',
               selected: state.hideEmpty,
               onTap: () => cubit.setHideEmpty(!state.hideEmpty),
+              margin: EdgeInsets.zero,
             ),
           ],
         ),
       ),
     );
   }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => ChoiceChip(
-    label: Text(label),
-    selected: selected,
-    onSelected: (_) => onTap(),
-    visualDensity: VisualDensity.compact,
-  );
 }
 
 class _Body extends StatelessWidget {
@@ -168,8 +144,6 @@ class _Body extends StatelessWidget {
       );
     }
     if (state.noSources) {
-      // "You have none" and "they are all switched off" are different
-      // problems with different fixes, so they are different sentences.
       return _Message(
         icon: Icons.search_off_rounded,
         text: state.excludedCount > 0
@@ -182,10 +156,9 @@ class _Body extends StatelessWidget {
       );
     }
     final groups = cubit.visibleGroups();
-    if (groups.isEmpty && state.pinnedOnly && cubit.pinnedNovelSourceCount() == 0) {
-      // The default scope is pinned, so "nothing pinned" is the first thing a
-      // reader with no pins yet hits. Say so, and give them the way out -
-      // otherwise the screen looks like the title was not found anywhere.
+    if (groups.isEmpty &&
+        state.pinnedOnly &&
+        cubit.pinnedNovelSourceCount() == 0) {
       return _Message(
         icon: Icons.push_pin_outlined,
         text: 'You have not pinned any novel sources yet, so this searched '
@@ -209,8 +182,10 @@ class _Body extends StatelessWidget {
       );
     }
     return ListView.builder(
-      // One extra row for the "nothing anywhere" line, so a settled search that
-      // found nothing says so rather than showing an empty screen.
+      padding: EdgeInsets.only(
+        top: 6,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       itemCount: groups.length + (state.allEmpty ? 1 : 0),
       itemBuilder: (context, i) {
         if (i >= groups.length) {
@@ -235,9 +210,6 @@ class _Message extends StatelessWidget {
 
   final IconData icon;
   final String text;
-
-  /// Optional way out, for a message that is really a question with a setting
-  /// behind it ("nothing is pinned" -> offer to search everything).
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -248,16 +220,42 @@ class _Message extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 40, color: AppColors.textSecondary),
-          const SizedBox(height: 12),
+          Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Icon(icon, size: 30, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 16),
           Text(
             text,
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textSecondary),
+            style: AppText.body.copyWith(color: AppColors.textSecondary),
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 20),
-            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
+            FilledButton(
+              onPressed: onAction,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.auraAmber,
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+              ),
+              child: Text(
+                actionLabel!,
+                style: AppText.button.copyWith(color: Colors.black),
+              ),
+            ),
           ],
         ],
       ),
@@ -279,58 +277,76 @@ class _SourceSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              children: [
-                // The source name is what makes a row trustworthy: the same
-                // title on two sites is two different books. The language under
-                // it is what tells two similarly-named sources apart without
-                // opening both.
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group.sourceName,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      if (group.language case final lang?)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            _languageName(lang),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                            ),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: Color.lerp(AppColors.bg, AppColors.surface, 0.80),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: group.status == NovelSourceStatus.hits
+                          ? AppColors.auraSage
+                          : (group.status == NovelSourceStatus.failed
+                              ? AppColors.auraAmber
+                              : AppColors.auraIndigo),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          group.sourceName,
+                          style: AppText.headline.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                    ],
+                        if (group.language case final lang?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              _languageName(lang),
+                              style: AppText.caption.copyWith(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                _StatusLabel(status: group.status),
-                const SizedBox(width: 8),
-                // Into that source alone. The grouped list answers "which of
-                // my sources has this book"; this answers "show me everything
-                // else this one has".
-                IconButton(
-                  key: ValueKey('novel-search-open-${group.sourceId}'),
-                  tooltip: 'Open ${group.sourceName}',
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => BrowseSourceScreen(
-                        sourceId: group.sourceId,
-                        title: group.sourceName,
+                  _StatusLabel(status: group.status),
+                  const SizedBox(width: 6),
+                  AuraActionPill(
+                    key: ValueKey('novel-search-open-${group.sourceId}'),
+                    icon: Icons.arrow_forward_rounded,
+                    tooltip: 'Open ${group.sourceName}',
+                    margin: EdgeInsets.zero,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => BrowseSourceScreen(
+                          sourceId: group.sourceId,
+                          title: group.sourceName,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           SizedBox(
-            height: 208,
+            height: 212,
             child: switch (group.status) {
               NovelSourceStatus.loading => const _SectionSkeleton(),
               NovelSourceStatus.hits => _NovelRow(group: group),
@@ -344,10 +360,6 @@ class _SourceSection extends StatelessWidget {
   }
 }
 
-/// 'en' reads as 'English', 'pt-BR' as 'Portuguese (Brazil)'.
-///
-/// A bare code would be accurate and useless to a reader deciding which of
-/// three same-named sources to open.
 String _languageName(String code) {
   const names = {
     'en': 'English',
@@ -385,13 +397,24 @@ class _StatusLabel extends StatelessWidget {
     final (text, color) = switch (status) {
       NovelSourceStatus.loading => ('Searching…', AppColors.textSecondary),
       NovelSourceStatus.hits => ('', AppColors.textSecondary),
-      NovelSourceStatus.empty => ('No matches', AppColors.textSecondary),
-      NovelSourceStatus.failed => ("Couldn't reach", AppColors.accent),
+      NovelSourceStatus.empty => ('No matches', AppColors.textTertiary),
+      NovelSourceStatus.failed => ("Couldn't reach", AppColors.auraAmber),
     };
     if (text.isEmpty) return const SizedBox.shrink();
-    return Text(
-      text,
-      style: TextStyle(fontSize: 12, color: color),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
     );
   }
 }
@@ -419,36 +442,36 @@ class _NovelCard extends StatelessWidget {
   const _NovelCard({required this.item, required this.source});
 
   final MediaItem item;
-
-  /// Which source this copy came from. Not used for routing -
-  /// [DetailScreen.route] carries the item, whose own `sourceId` is the one the
-  /// search was made against - but kept so a card can never be built without
-  /// its row's context. Routing by "whatever source is active now" is how a tap
-  /// ends up on the wrong site's copy of a book.
   final String source;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 124,
+      width: 122,
       child: InkWell(
         key: ValueKey('novel-search-card-${item.id}'),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         onTap: () => Navigator.of(context).push(DetailScreen.route(item)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
               aspectRatio: 2 / 3,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: AppColors.surface2,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.09),
+                    width: 1,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: (item.cover ?? '').isEmpty
                     ? Container(color: AppColors.surface2)
                     : Image.network(
                         item.cover!,
                         fit: BoxFit.cover,
-                        // A cover that will not load is not a reason to lose the
-                        // result - the title is what the reader is after.
                         errorBuilder: (_, _, _) =>
                             Container(color: AppColors.surface2),
                       ),
@@ -459,7 +482,11 @@ class _NovelCard extends StatelessWidget {
               item.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
+              style: AppText.caption.copyWith(
+                color: AppColors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -478,10 +505,11 @@ class _SectionSkeleton extends StatelessWidget {
     itemCount: 4,
     separatorBuilder: (_, _) => const SizedBox(width: 12),
     itemBuilder: (_, _) => Container(
-      width: 124,
+      width: 122,
       decoration: BoxDecoration(
-        color: AppColors.surface2,
-        borderRadius: BorderRadius.circular(10),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.8),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
     ),
   );

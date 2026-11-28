@@ -441,26 +441,46 @@ class _DetailsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final desc = description ?? '';
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
       children: [
-        if (sourceName.isNotEmpty)
-          _DetailRow(label: context.l10n.playerInfoSource, value: sourceName),
-        if (statusStr.isNotEmpty)
-          _DetailRow(label: context.l10n.status, value: statusStr),
-        if ((year ?? '').isNotEmpty)
-          _DetailRow(label: context.l10n.year, value: year!),
-        _DetailRow(
-          label: reading ? context.l10n.chapters : context.l10n.episodes,
-          value: '$episodeCount',
+        AuraSurfaceCard(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+          borderRadius: 18,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (sourceName.isNotEmpty)
+                _DetailRow(
+                  label: context.l10n.playerInfoSource,
+                  value: sourceName,
+                ),
+              if (statusStr.isNotEmpty)
+                _DetailRow(label: context.l10n.status, value: statusStr),
+              if ((year ?? '').isNotEmpty)
+                _DetailRow(label: context.l10n.year, value: year!),
+              _DetailRow(
+                label: reading ? context.l10n.chapters : context.l10n.episodes,
+                value: '$episodeCount',
+              ),
+              if (studios.isNotEmpty)
+                _DetailRow(
+                  label: context.l10n.studio,
+                  value: studios.join(', '),
+                ),
+              ..._providerRows(context),
+            ],
+          ),
         ),
-        if (studios.isNotEmpty)
-          _DetailRow(label: context.l10n.studio, value: studios.join(', ')),
-        ..._providerRows(context),
         if (genres.isNotEmpty) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
           Text(
-            context.l10n.genres,
-            style: AppText.caption.copyWith(color: AppColors.textTertiary),
+            context.l10n.genres.toUpperCase(),
+            style: AppText.caption.copyWith(
+              color: AppColors.auraAmber,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -470,18 +490,6 @@ class _DetailsTab extends StatelessWidget {
                 .map(
                   (g) => _FilterChip(
                     text: g,
-                    // Tappable only on a metadata title, which is what the
-                    // catalogue behind the tap can actually answer for. A
-                    // source reports its genres as plain strings and filters
-                    // by its own arbitrary list — many sources have no genre
-                    // filter at all, and the ones that do use their own names
-                    // and ids that these strings do not map onto. Sending the
-                    // tap to the metadata catalogue would answer a question
-                    // about a different library than the one on screen.
-                    //
-                    // Gated on the source id, NOT on `detail` being null: the
-                    // record is always passed, so a null check here was never
-                    // once true.
                     onTap: detail?.sourceId == ZmodeIds.sourceId
                         ? () => _browseBy(context, MetaFilters(genres: [g]))
                         : null,
@@ -494,11 +502,20 @@ class _DetailsTab extends StatelessWidget {
         if (desc.isNotEmpty) ...[
           const SizedBox(height: 20),
           Text(
-            context.l10n.synopsis,
-            style: AppText.caption.copyWith(color: AppColors.textTertiary),
+            context.l10n.synopsis.toUpperCase(),
+            style: AppText.caption.copyWith(
+              color: AppColors.auraAmber,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(desc, style: AppText.body),
+          const SizedBox(height: 10),
+          AuraSurfaceCard(
+            padding: const EdgeInsets.all(14),
+            borderRadius: 16,
+            child: Text(desc, style: AppText.body),
+          ),
         ],
       ],
     );
@@ -680,16 +697,17 @@ class _MetaBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.textTertiary),
-        borderRadius: BorderRadius.circular(4),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(7),
       ),
       child: Text(
         text,
         style: AppText.caption.copyWith(
-          color: AppColors.textTertiary,
-          fontSize: 11,
+          color: AppColors.textSecondary,
+          fontSize: 10.5,
           fontWeight: FontWeight.w700,
         ),
       ),

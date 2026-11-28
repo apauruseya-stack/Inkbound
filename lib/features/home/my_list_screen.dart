@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -28,6 +26,7 @@ import '../../core/theme/app_text.dart';
 import '../../l10n/l10n.dart';
 import '../../core/tracker/tracker.dart';
 import '../../core/tracker/tracker_hub.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/list_status_sheet.dart';
 import '../../core/ui/poster_card.dart';
 import '../../core/ui/states.dart';
@@ -213,31 +212,27 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
     }
     return Scaffold(
       backgroundColor: AppColors.bg,
-      // bottom: false — the shell's floating dock overlays the content
-      // (extendBody); a full SafeArea would clip the grid at the dock's top
-      // edge, leaving a dead band on both sides of the capsule.
-      body: SafeArea(
-        bottom: false,
-        child: BlocBuilder<TrackerListCubit, TrackerListState>(
-          builder: (context, tlState) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _header(context),
-                if (_searching) _searchField(context),
-                // Novel-only build: one segment that says "Novel" and cannot
-                // be changed is a label, not a control, so it is not drawn. See
-                // [_kindTabs], which handles the multi-mode case unchanged.
-                if (widget.pinnedTracker == null && availableModes.length > 1)
-                  _kindTabs(context),
-                Expanded(
-                  child: tlState.isMyList
-                      ? _myListBody(context)
-                      : _trackerBody(context, tlState),
-                ),
-              ],
-            );
-          },
+      body: AuraAmbientCanvas(
+        child: SafeArea(
+          bottom: false,
+          child: BlocBuilder<TrackerListCubit, TrackerListState>(
+            builder: (context, tlState) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(context),
+                  if (_searching) _searchField(context),
+                  if (widget.pinnedTracker == null && availableModes.length > 1)
+                    _kindTabs(context),
+                  Expanded(
+                    child: tlState.isMyList
+                        ? _myListBody(context)
+                        : _trackerBody(context, tlState),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -264,52 +259,15 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
   }
 
   /// The search field, shown under the header while searching.
-  Widget _searchField(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-    child: Container(
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(21),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 18, color: AppColors.textSecondary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              autofocus: true,
-              style: AppText.body.copyWith(color: AppColors.textPrimary),
-              cursorColor: AppColors.accent,
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: context.l10n.search2,
-                hintStyle: AppText.body,
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
-          if (_query.isNotEmpty)
-            GestureDetector(
-              onTap: () => setState(() {
-                _query = '';
-                _searchController.clear();
-              }),
-              child: Icon(
-                Icons.clear_rounded,
-                size: 18,
-                color: AppColors.textSecondary,
-              ),
-            ),
-        ],
-      ),
-    ),
+  Widget _searchField(BuildContext context) => AuraSearchBar(
+    controller: _searchController,
+    autofocus: true,
+    hintText: context.l10n.search2,
+    onChanged: (v) => setState(() => _query = v),
+    onClear: () => setState(() => _query = ''),
   );
 
-  // ── Header: frosted capsule (no avatar) + search/filter + accounts ─────────
+  // ── Header: Inkbound Aura two-line editorial header + glass icon pills ────
 
   Widget _header(BuildContext context) {
     final hub = sl<TrackerHub>();
@@ -319,112 +277,39 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
       builder: (context, _) {
         final l10n = context.l10n;
         final pinned = widget.pinnedTracker;
-        // Opened for one tracker: name it. Saying "Library / My List + 3
-        // trackers" on a screen showing only AniList was just wrong.
-        // Whose list this is: the account name earns its place here, where the
-        // avatar did not — it says the same thing in less space and reads.
         final who = pinned?.viewerName;
         final title = pinned == null
-            ? l10n.libraryLabel
+            ? '${l10n.libraryLabel}.'
             : (who == null || who.isEmpty
                   ? pinned.displayName
                   : '${pinned.displayName} · $who');
-        // Names the kind on screen rather than "titles": a tracker screen is
-        // opened FOR one, so being vague about it helps nobody.
         final subtitle = pinned == null
-            ? l10n.yourSavedTitles
+            ? 'YOUR COLLECTION'
             : switch (widget.pinnedKind ?? sl<ContentModeCubit>().state) {
                 ContentMode.manga => l10n.yourSavedMangaList,
                 ContentMode.novel => l10n.yourSavedNovelList,
                 ContentMode.anime => l10n.yourSavedAnimeList,
               };
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  blurRadius: 24,
-                  offset: const Offset(0, 4),
-                ),
-                BoxShadow(
-                  color: AppColors.accent.withValues(alpha: 0.10),
-                  blurRadius: 40,
-                  spreadRadius: -8,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+        final canPop = pinned != null && Navigator.of(context).canPop();
+        return AuraPageHeader(
+          eyebrow: subtitle,
+          title: title,
+          showBack: canPop,
+          padding: EdgeInsets.fromLTRB(canPop ? 12 : 20, 10, 16, 10),
+          actions: [
+            AuraActionPill(
+              icon: _searching ? Icons.close_rounded : Icons.search_rounded,
+              tooltip: l10n.search2,
+              accent: _query.isNotEmpty,
+              onTap: _toggleSearch,
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(26),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surface.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.09),
-                      width: 0.5,
-                    ),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
-                  child: Row(
-                    children: [
-                      // The account this list belongs to, round and leading —
-                      // a tracker's own avatar, or yours on My List.
-                      _headerAvatar(context, pinned),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              // 19 overflowed the moment a handle was added
-                              // next to the tracker's name.
-                              style: AppText.title.copyWith(fontSize: 15.5),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              subtitle,
-                              style: AppText.caption.copyWith(
-                                color: AppColors.textTertiary,
-                                fontSize: 11,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _pillIcon(
-                        _searching ? Icons.close_rounded : Icons.search_rounded,
-                        l10n.search2,
-                        _toggleSearch,
-                        active: _query.isNotEmpty,
-                      ),
-
-                      const SizedBox(width: 8),
-                      _pillIcon(
-                        Icons.sort_rounded,
-                        context.l10n.sort,
-                        () => _openSortSheet(context),
-                        active: _sort != null,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                  ),
-                ),
-              ),
+            AuraActionPill(
+              icon: Icons.sort_rounded,
+              tooltip: context.l10n.sort,
+              accent: _sort != null,
+              onTap: () => _openSortSheet(context),
             ),
-          ),
+          ],
         );
       },
     );
@@ -657,80 +542,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
     }
     setState(() {});
   }
-
-  Widget _pillIcon(
-    IconData icon,
-    String tooltip,
-    VoidCallback onTap, {
-    bool active = false,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: active ? AppColors.accentSoft : AppColors.surface2,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 18, color: AppColors.accent),
-        ),
-      ),
-    );
-  }
-
-  // ── Accounts button (connected avatars + ＋, else "Connect") ───────────────
-
-  /// The header's round avatar: the tracker's own picture on a pinned screen,
-  /// and the app's mark on My List — there is no account to show a face for.
-  /// 30px — big enough to read, small enough that the capsule stays one line.
-  Widget _headerAvatar(BuildContext context, Tracker? pinned) {
-    // No account, so only a pinned tracker can have a picture here.
-    final url = pinned?.viewerAvatar;
-    final letter = pinned?.displayName.isNotEmpty == true
-        ? pinned!.displayName[0]
-        : 'Z';
-    return Container(
-      width: 30,
-      height: 30,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: AppColors.surface2,
-        border: Border.all(
-          color: AppColors.accent.withValues(alpha: 0.35),
-          width: 1.5,
-        ),
-      ),
-      child: ClipOval(
-        child: (url != null && url.isNotEmpty)
-            ? CachedNetworkImage(
-                imageUrl: url,
-                width: 30,
-                height: 30,
-                fit: BoxFit.cover,
-                errorWidget: (_, _, _) => _miniLetter(letter),
-              )
-            : _miniLetter(letter),
-      ),
-    );
-  }
-
-  Widget _miniLetter(String letter) => Container(
-    width: 20,
-    height: 20,
-    color: AppColors.accent,
-    alignment: Alignment.center,
-    child: Text(
-      letter,
-      style: const TextStyle(
-        color: Colors.white,
-        fontWeight: FontWeight.w800,
-        fontSize: 10,
-      ),
-    ),
-  );
 
   Widget _kindTabs(BuildContext context) {
     // Novel-only build: one segment (Novel) instead of three. The Stack below
@@ -1036,13 +847,12 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
         }
         return GridView.builder(
           key: ValueKey('${view.id}|${_sort?.name}|$_sortDesc'),
-          // Bottom: clear the floating dock, which overlays content
-          // (extendBody reserves it no space of its own).
+          // Bottom: clear the floating dock, which overlays content.
           padding: EdgeInsets.fromLTRB(
             16,
             4,
             16,
-            MediaQuery.paddingOf(context).bottom,
+            MediaQuery.paddingOf(context).bottom + 24,
           ),
           physics: const AlwaysScrollableScrollPhysics(),
           cacheExtent: 800,

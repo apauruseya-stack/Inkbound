@@ -1,12 +1,6 @@
 // Credits line, description block, icon actions and the tab-bar header.
 part of 'detail_screen.dart';
 
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Muted credit line: "Starring: a, b, c… more" / "Creators: …" / "Genres: …".
-// The label is slightly dimmer than the value, matching Netflix's hierarchy.
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _CreditLine extends StatelessWidget {
   const _CreditLine({
     required this.label,
@@ -17,12 +11,7 @@ class _CreditLine extends StatelessWidget {
 
   final String label;
   final String value;
-
-  /// When true, append a "… more" affordance. When [onMore] is also set, the
-  /// whole line is tappable and jumps to the relevant tab (Cast).
   final bool more;
-
-  /// Tapping the line (or its "… more") jumps to the related tab. Null = inert.
   final VoidCallback? onMore;
 
   @override
@@ -42,7 +31,7 @@ class _CreditLine extends StatelessWidget {
               TextSpan(
                 text: '… more',
                 style: base.copyWith(
-                  color: AppColors.accent,
+                  color: AppColors.auraAmber,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -61,17 +50,10 @@ class _CreditLine extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Description: synopsis clamped to 3 lines + a red "Read more" that opens the
-// Details tab (which shows the full synopsis). No inline expand.
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _Description extends StatelessWidget {
   const _Description({required this.text, required this.onReadMore});
 
   final String text;
-
-  /// Jumps to the Details tab (full synopsis) — no inline expansion.
   final VoidCallback onReadMore;
 
   @override
@@ -79,32 +61,37 @@ class _Description extends StatelessWidget {
     return GestureDetector(
       onTap: onReadMore,
       behavior: HitTestBehavior.opaque,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            text,
-            style: AppText.body,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            context.l10n.readMore,
-            style: AppText.caption.copyWith(
-              color: AppColors.accent,
-              fontWeight: FontWeight.w700,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Color.lerp(AppColors.bg, AppColors.surface, 0.80),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              text,
+              style: AppText.body,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              context.l10n.readMore,
+              style: AppText.caption.copyWith(
+                color: AppColors.auraAmber,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// One of the 5 outlined icon actions.
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _IconAction extends StatelessWidget {
   const _IconAction({
@@ -113,35 +100,87 @@ class _IconAction extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.active = false,
+    this.accentColor,
   });
 
   final IconData icon;
-
-  /// Small caption shown under the icon (Netflix-style icon-over-label).
   final String label;
   final String tooltip;
   final VoidCallback onTap;
   final bool active;
+  final Color? accentColor;
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? AppColors.accent : AppColors.textPrimary;
+    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
+    final tint = active
+        ? AppColors.auraAmber
+        : (accentColor ?? AppColors.textPrimary);
+    final highlighted = active || accentColor != null;
+    if (isTv) {
+      final color = active ? AppColors.accent : AppColors.textPrimary;
+      return Tooltip(
+        message: tooltip,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 24, color: color),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  style: AppText.caption.copyWith(
+                    color: active ? AppColors.accent : AppColors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final fillColor = active
+        ? AppColors.auraAmber.withValues(alpha: 0.16)
+        : (accentColor != null
+            ? accentColor!.withValues(alpha: 0.16)
+            : Color.lerp(AppColors.bg, AppColors.surface, 0.85)!);
+    final borderColor = active
+        ? AppColors.auraAmber.withValues(alpha: 0.45)
+        : (accentColor != null
+            ? accentColor!.withValues(alpha: 0.45)
+            : Colors.white.withValues(alpha: 0.10));
+
     return Tooltip(
       message: tooltip,
       child: InkResponse(
         onTap: onTap,
         radius: 34,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 24, color: color),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: fillColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: borderColor),
+                ),
+                child: Icon(icon, size: 21, color: tint),
+              ),
               const SizedBox(height: 6),
               Text(
                 label,
                 style: AppText.caption.copyWith(
-                  color: active ? AppColors.accent : AppColors.textSecondary,
+                  color: highlighted ? tint : AppColors.textSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
@@ -153,10 +192,6 @@ class _IconAction extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Pinned tab-bar delegate.
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _TabBarDelegate extends SliverPersistentHeaderDelegate {
   _TabBarDelegate(this.tabBar);
@@ -173,8 +208,22 @@ class _TabBarDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    // No divider line under the bar — just the left-aligned tabs (Sozo Read).
-    return Material(color: AppColors.bg, elevation: 0, child: tabBar);
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        border: Border(
+          bottom: BorderSide(
+            color: Colors.white.withValues(alpha: 0.06),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        elevation: 0,
+        child: tabBar,
+      ),
+    );
   }
 
   @override

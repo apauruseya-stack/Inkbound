@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
-import '../../core/playback/source_health_store.dart';
 import '../../core/mode/novel_only.dart';
+import '../../core/playback/pinned_sources.dart';
+import '../../core/playback/source_health_store.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/tv/tv_focusable.dart';
 import '../../core/tv/tv_list_focusable.dart';
+import '../../core/ui/app_toast.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/source_switcher.dart' show categorizedSources;
 import '../../core/zmode/source_order_prefs.dart';
@@ -29,11 +32,13 @@ String? reasonForSource({required int plays, required SourceHealth health}) {
   return plays == 0 ? null : 'played $plays times';
 }
 
-/// Reorder installed sources per content type. Auto Resolve (the default —
-/// see `SourceMatcher`) sweeps sources in this order for every title that
-/// hasn't been pinned to one by hand. Anime and Movies/TV get separate
-/// orders: the same pool of sources serves both, but a source that's great
-/// for one can return nothing for the other.
+enum _PriorityFilter { all, chosen, healthy }
+
+/// Reorder and multi-select preferred sources per content type.
+///
+/// Users can either check multiple sources anywhere in the list (including
+/// via live search) and apply them to the top in one tap, or drag individual
+/// rows to fine-tune their exact order.
 class SourcePriorityScreen extends StatefulWidget {
   const SourcePriorityScreen({super.key});
 
@@ -46,77 +51,87 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
 
   bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
 
-  // One list. Anime and Movies/TV share the same installed pool, so two
-  // orders of the same sources was twice the list to keep straight for a
-  // distinction most people don't draw.
-  //
-  // Novel-only build: the one kind this app sweeps is Novel, so every read and
-  // write below goes through [_kind] rather than a hardcoded ZKind.anime. The
-  // streaming pool this screen used to order isn't loaded at all, so ordering
-  // it would be ordering an empty list.
   ZKind get _kind => kNovelOnly ? ZKind.novel : ZKind.anime;
 
-  late List<({String id, String name})> _sources = _ordered(_kind);
-  late int _cap = _prefs.cap(_kind);
+  int get _maxCap => SourceOrderPrefs.maxCapFor(_kind);
 
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+  _PriorityFilter _filter = _PriorityFilter.all;
 
-  /// What Auto Resolve actually sweeps, in the order it walks them.
-  ///
-  /// This is [sweepCandidates] itself — the sweep's own function, uncapped —
-  /// rather than a second implementation that agrees with it by inspection.
-  /// The screen labels its first ten "USED AUTOMATICALLY", which is a claim
-  /// that can be checked; ranking a wider pool here (one that still holds
-  /// sources the language filter narrows out, and on TV sources whose runtime
-  /// was never loaded) made that claim false for anyone with a language filter
-  /// set. One function, one answer.
+  late List<({String id, String name})> _sources;
+  late int _cap;
+  late List<String> _savedIds;
+  late List<String> _selectedIds;
+  bool _dirty = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialState();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _loadInitialState() {
+    final base = _ordered(_kind);
+    final savedOrder = _prefs.get(_kind);
+    final pinned = _kind == ZKind.novel
+        ? PinnedSources.notifier.value
+        : const <String>[];
+    final effectiveSaved = savedOrder.isNotEmpty ? savedOrder : pinned;
+
+    _sources = effectiveSaved.isEmpty
+        ? base
+        : applySourceOrder(base, effectiveSaved);
+    final availableIds = {for (final s in _sources) s.id};
+    _savedIds = [
+      for (final id in effectiveSaved)
+        if (availableIds.contains(id)) id,
+    ];
+    _selectedIds = List<String>.of(_savedIds);
+    _cap = _prefs.cap(_kind);
+    _dirty = false;
+  }
+
   List<({String id, String name})> _ordered(ZKind kind) =>
       sweepCandidates(kind);
 
-  /// True once the user has pinned at least one source by dragging it.
-  ///
-  /// NOT a mode: pinned sources sit on top and everything below them stays
-  /// auto-ranked. It only decides whether there is anything to undo.
-  bool get _hasPins => _prefs.get(_kind).isNotEmpty;
-
-
+  bool get _hasPins => _savedIds.isNotEmpty || _prefs.get(_kind).isNotEmpty;
 
   void _refresh(ZKind kind) => setState(() {
-    _sources = _ordered(_kind);
-    _cap = _prefs.cap(_kind);
+    _loadInitialState();
   });
 
-
-  /// A one-word verdict from the health store, when it has one worth showing.
-  /// Silent for a healthy source: a row of green "ok" labels is noise, and the
-  /// point of putting health here is to make the two or three worth moving
-  /// stand out.
-  /// id → (ecosystem-prefixed label, repo), the same two pieces the source
-  /// picker and the "where to watch" list show.
-  ///
-  /// The bare display name is not enough to order a list by: "AniKoto" (a
-  /// Zangetsu provider) and "Anikage" (a CloudStream plugin) read as the same
-  /// word, and several repos ship a source of the same name — so you cannot
-  /// tell which one you are moving. Built once; [categorizedSources] walks
-  /// every installed manager and is not something to do per row.
   late final Map<String, ({String label, String? repo})> _tags = _readTags();
 
   Map<String, ({String label, String? repo})> _readTags() {
     final out = <String, ({String label, String? repo})>{};
-    // Best-effort: a missing tag must never stop the screen from working.
     try {
       final b = categorizedSources();
-      for (final r in [...b.anime, ...b.movies, ...b.nsfw, ...b.manga, ...b.novel]) {
+      for (final r in [
+        ...b.anime,
+        ...b.movies,
+        ...b.nsfw,
+        ...b.manga,
+        ...b.novel,
+      ]) {
         out[r.id] = (
           label: r.label,
           repo: (r.repo?.isNotEmpty ?? false) ? r.repo : null,
         );
       }
-    } catch (_) {/* tags are cosmetic */}
+    } catch (_) {
+      /* tags are cosmetic */
+    }
     return out;
   }
 
-  /// The name to show for [s] — the picker's label when we have it, so the
-  /// two screens call the same source the same thing.
   String _labelFor(({String id, String name}) s) =>
       _tags[s.id]?.label ?? s.name;
 
@@ -164,15 +179,11 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     );
   }
 
-  /// Why this source is where it is. The thing the old screen could not say,
-  /// and the reason nobody knew which ten to keep.
   String? _reasonFor(String id) => reasonForSource(
     plays: sl<SourceScoreStore>().plays(id),
     health: sl<SourceHealthStore>().statusOf(id),
   );
 
-  // Same two colours the Source Health screen uses, so a source reads the
-  // same in both places.
   static const Color _red = Color(0xFFE05A47);
   static const Color _amber = Color(0xFFE0A33A);
 
@@ -187,19 +198,120 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     };
   }
 
-  /// Pin everything down to [placedAt], and leave the rest auto-ranked.
-  ///
-  /// Saving the WHOLE list would pin all of it, which is what made one drag
-  /// switch the entire screen to manual and stop ranking anything. Dropping a
-  /// source at position N says "it goes after these N" — so those N are pinned
-  /// with it, and everything below stays the app's to sort.
+  void _toggleSelected(String id) {
+    setState(() {
+      if (!_selectedIds.remove(id)) {
+        _selectedIds.add(id);
+      }
+      _dirty = !_listEquals(_selectedIds, _savedIds);
+    });
+  }
+
+  void _selectAllVisible(List<({int index, ({String id, String name}) item})> visible) {
+    setState(() {
+      for (final entry in visible) {
+        if (!_selectedIds.contains(entry.item.id)) {
+          _selectedIds.add(entry.item.id);
+        }
+      }
+      _dirty = !_listEquals(_selectedIds, _savedIds);
+    });
+  }
+
+  void _clearSelection() {
+    setState(() {
+      _selectedIds.clear();
+      _dirty = !_listEquals(_selectedIds, _savedIds);
+    });
+  }
+
+  void _discardEdits() {
+    setState(() {
+      _selectedIds = List<String>.of(_savedIds);
+      _dirty = false;
+    });
+  }
+
+  bool _listEquals(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _applySelection() async {
+    if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _saving = true);
+    try {
+      final chosen = List<String>.of(_selectedIds);
+      if (chosen.isEmpty) {
+        await _prefs.clear(_kind);
+        if (_kind == ZKind.novel) {
+          await PinnedSources.setAll(const []);
+        }
+        if (!mounted) return;
+        _loadInitialState();
+        _notify('Returned to automatic source ranking');
+        return;
+      }
+
+      final reordered = applySourceOrder(_sources, chosen);
+      await _prefs.set(_kind, chosen);
+      if (_kind == ZKind.novel) {
+        await PinnedSources.setAll(chosen);
+      }
+      var nextCap = _cap;
+      if (chosen.length > nextCap) {
+        nextCap = chosen.length.clamp(SourceOrderPrefs.minCap, _maxCap);
+        await _prefs.setCap(_kind, nextCap);
+      }
+      if (!mounted) return;
+      setState(() {
+        _sources = reordered;
+        _savedIds = chosen;
+        _selectedIds = List<String>.of(chosen);
+        _cap = nextCap;
+        _dirty = false;
+      });
+      _notify(
+        'Moved ${chosen.length} selected ${chosen.length == 1 ? 'source' : 'sources'} to top',
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _notify(String message) {
+    try {
+      showAppToast(context, message);
+    } catch (_) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
   Future<void> _save(
     ZKind kind,
     List<({String id, String name})> list, {
     required int placedAt,
-  }) => _prefs.set(kind, [
-    for (final s in list.take(placedAt + 1)) s.id,
-  ]);
+  }) async {
+    final ids = [for (final s in list.take(placedAt + 1)) s.id];
+    await _prefs.set(kind, ids);
+    if (kind == ZKind.novel) {
+      await PinnedSources.setAll(ids);
+    }
+    if (mounted) {
+      setState(() {
+        _savedIds = ids;
+        if (!_dirty) {
+          _selectedIds = List<String>.of(ids);
+        }
+      });
+    }
+  }
 
   void _reorder(ZKind kind, int oldIndex, int newIndex) {
     final list = _sources;
@@ -210,8 +322,6 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     _save(kind, list, placedAt: newIndex);
   }
 
-  /// D-pad path: move one row up/down by exactly one slot. No off-by-one
-  /// fixup needed (unlike drag reordering) since the move is always ±1.
   void _move(ZKind kind, int index, int delta) {
     final list = _sources;
     final target = index + delta;
@@ -220,62 +330,348 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
       final item = list.removeAt(index);
       list.insert(target, item);
     });
-    // Moving DOWN one slot places this row at `target`; moving UP places it
-    // there too, but the row it swapped with now sits at `index` and is
-    // equally placed, so pin through whichever is lower down the list.
     _save(kind, list, placedAt: target > index ? target : index);
   }
 
-  /// Hand ranking back to the app.
-  ///
-  /// Clears the saved ORDER only. Which sources are switched off is a separate
-  /// decision and stays put: someone who turned off three sources they never
-  /// want tried has not asked for those back just because they want the
-  /// remaining ones ranked automatically again.
   Future<void> _reset(ZKind kind) async {
     await _prefs.clear(kind);
+    if (kind == ZKind.novel) {
+      await PinnedSources.setAll(const []);
+    }
     if (!mounted) return;
     _refresh(kind);
   }
 
+  List<({int index, ({String id, String name}) item})> _visibleEntries() {
+    final q = _query.trim().toLowerCase();
+    final selectedSet = _selectedIds.toSet();
+    final out = <({int index, ({String id, String name}) item})>[];
+    for (var i = 0; i < _sources.length; i++) {
+      final s = _sources[i];
+      if (_filter == _PriorityFilter.chosen && !selectedSet.contains(s.id)) {
+        continue;
+      }
+      if (_filter == _PriorityFilter.healthy &&
+          sl.isRegistered<SourceHealthStore>() &&
+          sl<SourceHealthStore>().statusOf(s.id) == SourceHealth.dead) {
+        continue;
+      }
+      if (q.isNotEmpty) {
+        final label = _labelFor(s).toLowerCase();
+        final repo = (_tags[s.id]?.repo ?? '').toLowerCase();
+        final id = s.id.toLowerCase();
+        if (!label.contains(q) && !repo.contains(q) && !id.contains(q)) {
+          continue;
+        }
+      }
+      out.add((index: i, item: s));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visible = _visibleEntries();
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: settingsAppBar('Source Priority'),
-      // No horizontal padding here on purpose: SettingsCard carries its own
-      // 16px margin, so anything given an inset by this ListView ends up 12px
-      // further in than the cards and the whole screen looks ragged.
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(0, 10, 0, 36),
-        children: [
-          _capControl(_kind),
-          _section(_kind, _sources),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            child: Text(
-              'Drag a source to keep it where you put it. Everything else is '
-              'sorted by what has actually worked for you. A title pinned from '
-              'its own Detail screen ignores this list.',
-              style: AppText.caption.copyWith(color: AppColors.textTertiary),
-            ),
-          ),
-          if (_hasPins)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 0, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _resetButton(_kind),
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(0, 10, 0, 36),
+                children: [
+                  _capControl(_kind),
+                  _searchAndFilterControls(visible),
+                  _section(_kind, _sources, visible),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                    child: Text(
+                      'Check multiple sources and tap Move to Top, or drag handles '
+                      'to fine-tune order. Everything else stays auto-ranked beneath.',
+                      style: AppText.caption.copyWith(color: AppColors.textTertiary),
+                    ),
+                  ),
+                  if (_hasPins)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 0, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _resetButton(_kind),
+                      ),
+                    ),
+                ],
               ),
             ),
+            if (_dirty) _selectionActionBar(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _searchAndFilterControls(
+    List<({int index, ({String id, String name}) item})> visible,
+  ) {
+    if (_sources.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!_isTv)
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v),
+              style: AppText.body.copyWith(
+                color: AppColors.textPrimary,
+                fontSize: 14,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Search ${_sources.length} sources to select...',
+                hintStyle: AppText.body.copyWith(
+                  color: AppColors.textTertiary,
+                  fontSize: 13.5,
+                ),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 19,
+                  color: AppColors.textTertiary,
+                ),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: AppColors.textTertiary,
+                        ),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: AppColors.settingsCard,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: AppColors.hairline),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: AppColors.hairline),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: AppColors.accent),
+                ),
+              ),
+            ),
+          if (!_isTv) const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _filterChip(
+                label: 'All (${_sources.length})',
+                active: _filter == _PriorityFilter.all,
+                onTap: () => setState(() => _filter = _PriorityFilter.all),
+              ),
+              _filterChip(
+                label: 'Selected (${_selectedIds.length})',
+                active: _filter == _PriorityFilter.chosen,
+                onTap: () => setState(() => _filter = _PriorityFilter.chosen),
+              ),
+              _filterChip(
+                label: 'Healthy',
+                active: _filter == _PriorityFilter.healthy,
+                onTap: () =>
+                    setState(() => _filter = _PriorityFilter.healthy),
+              ),
+              if (visible.isNotEmpty &&
+                  (_query.isNotEmpty || _filter != _PriorityFilter.chosen))
+                _actionChip(
+                  label: _query.isNotEmpty
+                      ? 'Select matches (${visible.length})'
+                      : 'Select visible',
+                  onTap: () => _selectAllVisible(visible),
+                ),
+              if (_selectedIds.isNotEmpty)
+                _actionChip(
+                  label: 'Clear (${_selectedIds.length})',
+                  onTap: _clearSelection,
+                ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  /// How many sources the sweep may try, and the one sentence explaining what
-  /// that costs. The number is the whole setting — everything below it is just
-  /// which sources, in what order.
+  Widget _filterChip({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: active
+            ? AppColors.accent.withValues(alpha: 0.16)
+            : AppColors.settingsCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: active ? AppColors.accent : AppColors.hairline,
+        ),
+      ),
+      child: Text(
+        label,
+        style: AppText.caption.copyWith(
+          color: active ? AppColors.accent : AppColors.textSecondary,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          fontSize: 12,
+        ),
+      ),
+    ),
+  );
+
+  Widget _actionChip({
+    required String label,
+    required VoidCallback onTap,
+  }) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(20),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.surface2,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Text(
+        label,
+        style: AppText.caption.copyWith(
+          color: AppColors.textPrimary,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+        ),
+      ),
+    ),
+  );
+
+  Widget _selectionActionBar() {
+    final count = _selectedIds.length;
+    return Material(
+      color: AppColors.surface,
+      elevation: 10,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.hairline)),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          10,
+          16,
+          10 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final summary = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  count == 0
+                      ? 'No sources selected'
+                      : '$count ${count == 1 ? 'source' : 'sources'} selected',
+                  style: AppText.body.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  count == 0
+                      ? 'Apply to reset priority to automatic'
+                      : 'Applied in selection order above Auto Resolve',
+                  style: AppText.caption.copyWith(
+                    color: AppColors.textTertiary,
+                    fontSize: 11,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            );
+            final cancelBtn = TextButton(
+              onPressed: _saving ? null : _discardEdits,
+              child: const Text('Cancel'),
+            );
+            final applyBtn = FilledButton(
+              onPressed: _saving ? null : _applySelection,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+              child: Text(
+                count == 0 ? 'Reset Auto' : 'Move to Top ($count)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            );
+            if (constraints.maxWidth < 360) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: summary),
+                      const SizedBox(width: 8),
+                      cancelBtn,
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  applyBtn,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: summary),
+                cancelBtn,
+                const SizedBox(width: 6),
+                Flexible(flex: 0, child: applyBtn),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _capControl(ZKind kind) => SettingsCard(
     children: [
       Padding(
@@ -301,6 +697,25 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
                 style: AppText.body.copyWith(color: AppColors.textPrimary),
               ),
             ),
+            if (_selectedIds.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  '${_selectedIds.length} chosen',
+                  style: AppText.caption.copyWith(
+                    color: AppColors.accent,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
             if (_isTv) ...[
               _iconButton(
                 icon: Icons.remove_rounded,
@@ -321,8 +736,6 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
           child: Row(
             children: [
-              // The ends of the range, said once, so nobody has to drag to
-              // the edges to discover what they are.
               _sliderEnd('${SourceOrderPrefs.minCap}'),
               Expanded(
                 child: SliderTheme(
@@ -338,23 +751,23 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
                     inactiveTickMarkColor: Colors.transparent,
                   ),
                   child: Slider(
-                    value: _cap.toDouble(),
+                    value: _cap.clamp(SourceOrderPrefs.minCap, _maxCap).toDouble(),
                     min: SourceOrderPrefs.minCap.toDouble(),
-                    max: kAutoResolveCap.toDouble(),
-                    divisions: kAutoResolveCap - SourceOrderPrefs.minCap,
+                    max: _maxCap.toDouble(),
+                    divisions: _maxCap - SourceOrderPrefs.minCap,
                     onChanged: (v) => _setCap(kind, v.round()),
                   ),
                 ),
               ),
-              _sliderEnd('$kAutoResolveCap'),
+              _sliderEnd('$_maxCap'),
             ],
           ),
         ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
         child: Text(
-          'Auto Resolve tries them in order and stops at the first one that '
-          'has the title. Fewer means Play starts sooner when nothing has it.',
+          'Select any sources below and move them all to the top at once. '
+          'Auto Resolve tries the active top list in order.',
           style: AppText.caption.copyWith(color: AppColors.textTertiary),
         ),
       ),
@@ -370,16 +783,12 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
   );
 
   Future<void> _setCap(ZKind kind, int n) async {
-    final next = n.clamp(SourceOrderPrefs.minCap, kAutoResolveCap);
+    final next = n.clamp(SourceOrderPrefs.minCap, _maxCap);
     if (next == _cap) return;
     setState(() => _cap = next);
     await _prefs.setCap(kind, next);
   }
 
-  /// TV gets the focus wrapper every other row on this screen already uses,
-  /// with a plain label inside it — nesting a TextButton would put two tap
-  /// handlers on one target and steal D-pad traversal, which is exactly what
-  /// [SettingsTile] avoids by passing `onTap: null` under its focusable.
   Widget _resetButton(ZKind kind) {
     if (_isTv) {
       return TvListFocusable(
@@ -402,8 +811,6 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     );
   }
 
-  /// Same 16px gutter [SettingsCard] uses, so the tiles line up with the card
-  /// above them instead of sitting 12px proud of it.
   Widget _listSurface(List<Widget> children) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
     child: Column(
@@ -412,7 +819,11 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     ),
   );
 
-  Widget _section(ZKind kind, List<({String id, String name})> list) {
+  Widget _section(
+    ZKind kind,
+    List<({String id, String name})> list,
+    List<({int index, ({String id, String name}) item})> visible,
+  ) {
     if (list.isEmpty) {
       return SettingsCard(
         children: [
@@ -428,104 +839,183 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
         ],
       );
     }
+    if (visible.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: SettingsCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+              child: Center(
+                child: Text(
+                  _filter == _PriorityFilter.chosen
+                      ? 'No sources selected yet — switch to All to pick sources.'
+                      : 'No sources match "$_query"',
+                  style: AppText.caption.copyWith(color: AppColors.textTertiary),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isFullList = _query.trim().isEmpty && _filter == _PriorityFilter.all;
     return _listSurface([
-        if (_isTv)
-          Column(
-            children: [
-              for (var i = 0; i < list.length; i++)
-                _tvRow(kind, list[i], i, list.length),
-            ],
-          )
-        else
-          ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorderItem: (oldIndex, newIndex) =>
-                _reorder(kind, oldIndex, newIndex),
-            children: [
-              for (var i = 0; i < list.length; i++) _row(kind, list[i], i),
-            ],
-          ),
+      if (_isTv)
+        Column(
+          children: [
+            for (final entry in visible)
+              _tvRow(kind, entry.item, entry.index, list.length),
+          ],
+        )
+      else if (isFullList)
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorderItem: (oldIndex, newIndex) =>
+              _reorder(kind, oldIndex, newIndex),
+          children: [
+            for (var i = 0; i < list.length; i++)
+              _row(kind, list[i], i, showDragHandle: true),
+          ],
+        )
+      else
+        Column(
+          children: [
+            for (final entry in visible)
+              _row(kind, entry.item, entry.index, showDragHandle: false),
+          ],
+        ),
     ]);
   }
 
-  Widget _row(ZKind kind, ({String id, String name}) s, int index) {
+  Widget _row(
+    ZKind kind,
+    ({String id, String name}) s,
+    int index, {
+    required bool showDragHandle,
+  }) {
     final health = _health(s.id);
     final tried = index < _cap;
-    // The cut is drawn UNDER the last tried row rather than as its own list
-    // entry: a divider child inside a ReorderableListView is itself draggable
-    // and shifts every index after it. Hanging it off the row keeps the list
-    // one flat reorderable range, which is what lets a drag start anywhere —
-    // including from below the cut, which is the whole point.
-    final atCut = index == _cap - 1;
+    final atCut =
+        showDragHandle && _query.trim().isEmpty && index == _cap - 1;
+    final selectedPos = _selectedIds.indexOf(s.id);
+    final isSelected = selectedPos != -1;
+    final isSavedPin = _savedIds.contains(s.id);
+
     return Column(
       key: ValueKey(s.id),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Each row is its own rounded tile with a gap under it, rather than a
-        // band in one slab. A reorderable list should look like things you can
-        // pick up; run them together and there is nothing to suggest a row is
-        // a movable object at all.
-        Container(
-          decoration: BoxDecoration(
-            color: tried
-                ? AppColors.settingsCard
-                : Color.lerp(AppColors.bg, AppColors.settingsCard, 0.45),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: tried ? AppColors.hairline : Colors.transparent,
+        InkWell(
+          onTap: () => _toggleSelected(s.id),
+          borderRadius: BorderRadius.circular(16),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? AppColors.accent.withValues(alpha: 0.1)
+                  : tried
+                  ? AppColors.settingsCard
+                  : Color.lerp(AppColors.bg, AppColors.settingsCard, 0.45),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? AppColors.accent.withValues(alpha: 0.55)
+                    : tried
+                    ? AppColors.hairline
+                    : Colors.transparent,
+              ),
             ),
-          ),
-          padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
-          child: Row(
-            children: [
-              // Number and handle read as one left gutter: the handle is what
-              // you grab, the number is what you are moving it to.
-              ReorderableDragStartListener(
-                index: index,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 18,
-                        child: Text(
-                          '${index + 1}',
-                          textAlign: TextAlign.right,
-                          style: AppText.caption.copyWith(
-                            color: tried
-                                ? AppColors.textSecondary
-                                : AppColors.textTertiary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+            padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+            child: Row(
+              children: [
+                if (showDragHandle)
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 6, 4, 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 22,
+                            child: Text(
+                              '${index + 1}',
+                              textAlign: TextAlign.right,
+                              style: AppText.caption.copyWith(
+                                color: tried
+                                    ? AppColors.textSecondary
+                                    : AppColors.textTertiary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 18,
+                            color: AppColors.textTertiary.withValues(alpha: 0.7),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    width: 28,
+                    child: Text(
+                      '#${index + 1}',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption.copyWith(
+                        color: AppColors.textTertiary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                _selectionCheckbox(isSelected),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Opacity(
+                    opacity: (tried || isSelected) ? 1 : 0.62,
+                    child: _nameAndRepo(
+                      s,
+                      color: AppColors.textPrimary,
+                      reason: _reasonFor(s.id),
+                    ),
+                  ),
+                ),
+                if (isSavedPin)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'TOP',
+                        style: AppText.caption.copyWith(
+                          color: AppColors.accent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.drag_indicator_rounded,
-                        size: 18,
-                        color: AppColors.textTertiary.withValues(alpha: 0.7),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 2),
-              Expanded(
-                child: Opacity(
-                  opacity: tried ? 1 : 0.45,
-                  child: _nameAndRepo(
-                    s,
-                    color: AppColors.textPrimary,
-                    reason: _reasonFor(s.id),
-                  ),
-                ),
-              ),
-              if (health != null) _healthChip(health),
-              const SizedBox(width: 8),
-            ],
+                if (health != null) _healthChip(health),
+                const SizedBox(width: 4),
+              ],
+            ),
           ),
         ),
         SizedBox(height: atCut ? 0 : 8),
@@ -534,36 +1024,45 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     );
   }
 
+  Widget _selectionCheckbox(bool selected) => AnimatedContainer(
+    duration: const Duration(milliseconds: 140),
+    width: 22,
+    height: 22,
+    decoration: BoxDecoration(
+      color: selected ? AppColors.accent : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(
+        color: selected ? AppColors.accent : AppColors.textTertiary,
+        width: 1.6,
+      ),
+    ),
+    child: selected
+        ? const Icon(Icons.check_rounded, size: 15, color: Colors.black)
+        : null,
+  );
+
   Widget _cutLine() => Padding(
     padding: const EdgeInsets.fromLTRB(2, 10, 2, 10),
-    child: Row(
+    child: Stack(
+      alignment: Alignment.center,
       children: [
-        Expanded(
-          child: Divider(
-            color: AppColors.accent.withValues(alpha: 0.35),
-            height: 1,
-          ),
+        Divider(
+          color: AppColors.accent.withValues(alpha: 0.35),
+          height: 1,
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+        Container(
+          color: AppColors.bg,
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Text(
-            // Two things this line must not do. It must not imply these
-            // sources are broken (they are fine — just past the number set
-            // above), and it must not tell anyone to raise a number that is
-            // already at its maximum. Dragging one up works at every setting,
-            // so that is the action it names.
-            'Auto Resolve stops here · drag one up to use it',
+            'Auto Resolve stops here · select & move to top',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: AppText.caption.copyWith(
               color: AppColors.accent.withValues(alpha: 0.9),
               fontSize: 10.5,
-              letterSpacing: 0.3,
+              letterSpacing: 0.2,
             ),
-          ),
-        ),
-        Expanded(
-          child: Divider(
-            color: AppColors.accent.withValues(alpha: 0.35),
-            height: 1,
           ),
         ),
       ],
@@ -611,68 +1110,77 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     );
   }
 
-
-
-
-  /// TV row: up/down arrows instead of a drag handle — dragging isn't
-  /// D-pad-drivable, so this is the only way to reorder with a remote.
   Widget _tvRow(
     ZKind kind,
     ({String id, String name}) s,
     int index,
     int count,
   ) {
-    // Same two signals the phone row carries. Without them the number at the
-    // top of a TV screen is a setting with nothing on screen showing what it
-    // did — which is the state this whole screen was rewritten to leave.
     final tried = index < _cap;
-    final atCut = index == _cap - 1;
+    final atCut = _filter == _PriorityFilter.all && index == _cap - 1;
+    final isSelected = _selectedIds.contains(s.id);
     return Column(
       key: ValueKey(s.id),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 22,
-            child: Text(
-              '${index + 1}',
-              style: AppText.caption.copyWith(
-                color: tried
-                    ? AppColors.textSecondary
-                    : AppColors.textTertiary,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 24,
+                child: Text(
+                  '${index + 1}',
+                  style: AppText.caption.copyWith(
+                    color: tried
+                        ? AppColors.textSecondary
+                        : AppColors.textTertiary,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Opacity(
-              opacity: tried ? 1 : 0.45,
-              child: _nameAndRepo(
-                s,
-                color: AppColors.textPrimary,
-                reason: _reasonFor(s.id),
+              const SizedBox(width: 8),
+              TvFocusable(
+                variant: TvFocusVariant.pill,
+                scale: 1.0,
+                semanticLabel: isSelected
+                    ? 'Deselect ${_labelFor(s)}'
+                    : 'Select ${_labelFor(s)}',
+                onTap: () => _toggleSelected(s.id),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: _selectionCheckbox(isSelected),
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Opacity(
+                  opacity: (tried || isSelected) ? 1 : 0.5,
+                  child: _nameAndRepo(
+                    s,
+                    color: AppColors.textPrimary,
+                    reason: _reasonFor(s.id),
+                  ),
+                ),
+              ),
+              if (_health(s.id) case final h?) ...[
+                _healthChip(h),
+                const SizedBox(width: 4),
+              ],
+              _tvMoveButton(
+                icon: Icons.keyboard_arrow_up_rounded,
+                enabled: index > 0,
+                semanticLabel: 'Move ${_labelFor(s)} up',
+                onTap: () => _move(kind, index, -1),
+              ),
+              const SizedBox(width: 6),
+              _tvMoveButton(
+                icon: Icons.keyboard_arrow_down_rounded,
+                enabled: index < count - 1,
+                semanticLabel: 'Move ${_labelFor(s)} down',
+                onTap: () => _move(kind, index, 1),
+              ),
+            ],
           ),
-          if (_health(s.id) case final h?) ...[_healthChip(h), const SizedBox(width: 4)],
-          _tvMoveButton(
-            icon: Icons.keyboard_arrow_up_rounded,
-            enabled: index > 0,
-            semanticLabel: 'Move ${_labelFor(s)} up',
-            onTap: () => _move(kind, index, -1),
-          ),
-          const SizedBox(width: 6),
-          _tvMoveButton(
-            icon: Icons.keyboard_arrow_down_rounded,
-            enabled: index < count - 1,
-            semanticLabel: 'Move ${_labelFor(s)} down',
-            onTap: () => _move(kind, index, 1),
-          ),
-        ],
-      ),
         ),
         if (atCut) _cutLine(),
       ],

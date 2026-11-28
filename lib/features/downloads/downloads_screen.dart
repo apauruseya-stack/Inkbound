@@ -4,7 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import '../../core/ui/app_dialog.dart';
-import '../../core/ui/settings_widgets.dart';
+import '../../core/ui/aura_chrome.dart';
 
 import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
@@ -79,21 +79,30 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     if (!_expanded.remove(showId)) _expanded.add(showId);
   });
 
-  /// "Saving to: `folder` · Change" — surfaces the download location right here
-  /// (opens the existing picker) instead of only burying it in Settings.
   Widget _locationHeader() {
     final l10n = context.l10n;
     final label = sl<DownloadPrefs>().locationLabel ?? l10n.downloadsZangetsu;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
+    return AuraSurfaceCard(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      borderRadius: 16,
       child: Row(
         children: [
-          const Icon(
-            Icons.folder_outlined,
-            size: 18,
-            color: AppColors.textSecondary,
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: const Icon(
+              Icons.folder_outlined,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -101,11 +110,17 @@ class _DownloadsScreenState extends State<DownloadsScreen>
               children: [
                 Text(
                   l10n.savingTo,
-                  style: AppText.caption.copyWith(color: AppColors.textTertiary),
+                  style: AppText.caption.copyWith(
+                    color: AppColors.textTertiary,
+                    fontSize: 11,
+                  ),
                 ),
                 Text(
                   label,
-                  style: AppText.body,
+                  style: AppText.body.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -119,13 +134,13 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                   builder: (_) => const DownloadLocationScreen(),
                 ),
               );
-              if (mounted) setState(() {}); // refresh the shown folder
+              if (mounted) setState(() {});
             },
             child: Text(
               l10n.change,
               style: AppText.body.copyWith(
-                color: AppColors.accent,
-                fontWeight: FontWeight.w600,
+                color: AppColors.auraAmber,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -256,62 +271,60 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     final store = sl<ChapterDownloadStore>();
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: settingsAppBar(
-        showBack: widget.showBack,
-        context.l10n.downloads,
-        actions: [
-          IconButton(
-            tooltip: context.l10n.downloadSettings,
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: _openDownloadSettings,
-          ),
-        ],
-      ),
-      body: ListenableBuilder(
-        listenable: manager,
-        builder: (context, _) {
-          final groups = manager.byShow;
-          return Column(
-            children: [
-              _locationHeader(),
-              _chapterLinks(store),
-              if (groups.isEmpty)
-                Expanded(
-                  child: EmptyState(
-                    icon: Icons.download_outlined,
-                    message: context.l10n.episodesYouDownloadAppearHere,
-                  ),
-                )
-              else ...[
-                _searchField(),
-                Expanded(child: _list(groups, manager)),
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            AuraPageHeader(
+              eyebrow: 'OFFLINE LIBRARY',
+              title: '${context.l10n.downloads}.',
+              showBack: widget.showBack,
+              actions: [
+                AuraActionPill(
+                  icon: Icons.tune_rounded,
+                  tooltip: context.l10n.downloadSettings,
+                  onTap: _openDownloadSettings,
+                ),
               ],
-            ],
-          );
-        },
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: manager,
+                builder: (context, _) {
+                  final groups = manager.byShow;
+                  return Column(
+                    children: [
+                      _locationHeader(),
+                      _chapterLinks(store),
+                      if (groups.isEmpty)
+                        Expanded(
+                          child: EmptyState(
+                            icon: Icons.download_outlined,
+                            message: context.l10n.episodesYouDownloadAppearHere,
+                          ),
+                        )
+                      else ...[
+                        _searchField(),
+                        Expanded(child: _list(groups, manager)),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// Manga and novel downloads get their own screens — they're chapters, not
-  /// episodes, and listing them here made this screen a dumping ground. These
-  /// two rows are just the way in, with a count so you can see there's
-  /// something there without opening it.
-  ///
-  /// Only these rows watch the chapter box. It's written twice a second while
-  /// a chapter downloads, and the video list below has no reason to rebuild
-  /// for that.
   Widget _chapterLinks(ChapterDownloadStore store) {
-    // Novel-only build: the manga card is dropped, so the lone Novel card
-    // takes the full row width instead of sitting in a half-width slot beside
-    // an empty space.
     final modes = kNovelOnly
         ? const [kOnlyMode]
         : const [ContentMode.manga, ContentMode.novel];
     return ValueListenableBuilder<Box<Map>>(
       valueListenable: store.listenable(),
       builder: (context, box, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
         child: Row(
           children: [
             for (final m in modes) ...[
@@ -324,15 +337,16 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     );
   }
 
-  /// Side by side rather than two full-width rows: they're a way into the other
-  /// two screens, not content, and stacked they pushed the episode list most of
-  /// a screen down.
   Widget _chapterCard(ContentMode mode, int count) {
     final novel = mode == ContentMode.novel;
     final l10n = context.l10n;
+    final tint = novel ? AppColors.auraAmber : AppColors.auraIndigo;
     return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
+      color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.of(context).push(
@@ -341,11 +355,20 @@ class _DownloadsScreenState extends State<DownloadsScreen>
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
           child: Row(
             children: [
-              Icon(chapterIcon(mode), color: AppColors.accent, size: 20),
-              const SizedBox(width: 10),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: tint.withValues(alpha: 0.28)),
+                ),
+                child: Icon(chapterIcon(mode), color: tint, size: 19),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -355,7 +378,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                       novel ? l10n.novels : l10n.modeManga,
                       style: AppText.body.copyWith(
                         color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -381,44 +404,13 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     );
   }
 
-  Widget _searchField() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-      child: TextField(
-        controller: _searchCtrl,
-        onChanged: (v) => setState(() => _query = v),
-        style: AppText.body.copyWith(color: AppColors.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: context.l10n.searchDownloads,
-          hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            color: AppColors.textTertiary,
-          ),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: AppColors.textTertiary,
-                  ),
-                  onPressed: () {
-                    _searchCtrl.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-          filled: true,
-          fillColor: AppColors.surface,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _searchField() => AuraSearchBar(
+    controller: _searchCtrl,
+    hintText: context.l10n.searchDownloads,
+    margin: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+    onChanged: (v) => setState(() => _query = v),
+    onClear: () => setState(() => _query = ''),
+  );
 
   Widget _list(
     Map<String, List<DownloadRecord>> groups,
@@ -469,10 +461,8 @@ class _DownloadsScreenState extends State<DownloadsScreen>
 
     final anyExpanded = showIds.any(_expanded.contains);
     return ListView(
-      // Clear the floating dock, which overlays content (this tab has no
-      // reserved space of its own for it).
       padding: EdgeInsets.only(
-        bottom: MediaQuery.paddingOf(context).bottom,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
       ),
       children: [
         _summaryStrip(

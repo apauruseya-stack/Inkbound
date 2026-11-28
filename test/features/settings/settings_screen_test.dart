@@ -9,6 +9,8 @@ import 'package:hive/hive.dart';
 import 'package:watch_app/core/anilist/anilist_service.dart';
 import 'package:watch_app/core/app_mode.dart';
 import 'package:watch_app/core/download/download_prefs.dart';
+import 'package:watch_app/core/lnreader/lnreader_manager.dart';
+import 'package:watch_app/core/playback/pinned_sources.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart';
 import 'package:watch_app/core/playback/search_prefs.dart';
 import 'package:watch_app/core/reading/reader_prefs.dart';
@@ -23,6 +25,17 @@ import 'package:watch_app/features/settings/settings_screen.dart';
 import 'package:watch_app/l10n/app_localizations.dart';
 
 // ── Minimal stubs (mirrors settings_screen_tv_test.dart / AppMode wiring) ────
+
+class _StubLnReaderManager implements LnReaderManager {
+  _StubLnReaderManager(this._sources);
+  final List<({String id, String name})> _sources;
+
+  @override
+  List<({String id, String name})> get installedSources => _sources;
+
+  @override
+  noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
 
 class _StubSearchPrefs extends SearchPrefs {
   @override
@@ -214,5 +227,59 @@ void main() {
     // …and non-matching tiles/categories are filtered out.
     expect(find.text('Providers'), findsNothing);
     expect(find.text('Sources'), findsNothing);
+  });
+
+  testWidgets(
+      'phone Settings shows studio telemetry card, quick actions, and live LNReader counts',
+      (tester) async {
+    GetIt.instance.registerSingleton<LnReaderManager>(
+      _StubLnReaderManager([
+        (id: 'lnr:novelfire', name: 'NovelFire'),
+        (id: 'lnr:novelbin', name: 'NovelBin'),
+        (id: 'lnr:wuxiaworld', name: 'WuxiaWorld'),
+      ]),
+    );
+    final prevPinned = PinnedSources.notifier.value;
+    PinnedSources.notifier.value = const ['lnr:novelfire', 'lnr:novelbin'];
+    addTearDown(() => PinnedSources.notifier.value = prevPinned);
+
+    await _pumpSettings(tester);
+
+    // Midnight Ink Studio header & Aura shortcut pill.
+    expect(find.text('INKBOUND STUDIO'), findsOneWidget);
+    expect(find.text('Aura'), findsOneWidget);
+
+    // Live telemetry strip on the studio card.
+    expect(find.text('Installed'), findsOneWidget);
+    expect(find.text('Pinned'), findsOneWidget);
+    expect(find.text('Novels read'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    // Four one-tap studio shortcuts + three grouped section headings.
+    for (final shortcut in const ['Novel Repos', 'Typography', 'Theme', 'Backup']) {
+      expect(find.text(shortcut), findsOneWidget);
+    }
+    expect(find.text('LIBRARY & SOURCES'), findsOneWidget);
+    expect(find.text('PERSONALIZATION'), findsOneWidget);
+    expect(find.text('ACCOUNT & SYSTEM'), findsOneWidget);
+
+    // Drilling into Sources shows live LNReader installed/pinned subtitle.
+    await tester.tap(find.text('Sources'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 installed · 2 pinned'), findsOneWidget);
+  });
+
+  testWidgets('novel-only Interface hides AniList Title language & Metadata rows',
+      (tester) async {
+    await _pumpSettings(tester);
+
+    await tester.tap(find.text('Interface'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Theme & colour'), findsOneWidget);
+    expect(find.text('App language'), findsOneWidget);
+    expect(find.text('Title language'), findsNothing);
+    expect(find.text('Metadata'), findsNothing);
   });
 }

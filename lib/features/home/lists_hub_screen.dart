@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/tracker/tracker.dart';
 import '../../core/tracker/tracker_hub.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../l10n/l10n.dart';
 import '../schedule/schedule_screen.dart';
 import 'my_list_screen.dart';
@@ -30,56 +31,65 @@ class ListsHubScreen extends StatelessWidget {
         : const <Tracker>[];
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.bg,
-        title: Text(
-          // Novel-only build: no Schedule row renders below any more, so the
-          // bar title drops the half of the name that promised it.
-          kNovelOnly ? context.l10n.listsOnly : context.l10n.scheduleAndLists,
-          style: AppText.barTitle,
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          // Novel-only build: Schedule is the anime airing calendar — it reads
-          // AniList's `NEXT_EPISODES` schedule, which has no novel equivalent.
-          // Hidden here so it isn't a door onto an always-empty screen; the
-          // "Schedule and Lists" title keeps its wording for the list rows.
-          if (!kNovelOnly) ...[
-            const _SectionLabel('BROWSE'),
-            const SizedBox(height: 12),
-            _HubRow(
-              icon: Icons.calendar_month_rounded,
-              tint: AppColors.accent,
-              title: context.l10n.schedule,
-              desc: context.l10n.scheduleHubDesc,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ScheduleScreen()),
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            AuraPageHeader(
+              eyebrow: 'TRACKERS & SHELVES',
+              title: kNovelOnly
+                  ? context.l10n.listsOnly
+                  : context.l10n.scheduleAndLists,
+              showBack: true,
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  8,
+                  16,
+                  MediaQuery.paddingOf(context).bottom + 32,
+                ),
+                children: [
+                  if (!kNovelOnly) ...[
+                    const _SectionLabel('BROWSE'),
+                    const SizedBox(height: 12),
+                    _HubRow(
+                      icon: Icons.calendar_month_rounded,
+                      tint: AppColors.auraAmber,
+                      title: context.l10n.schedule,
+                      desc: context.l10n.scheduleHubDesc,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ScheduleScreen(),
+                        ),
+                      ),
+                    ),
+                  ],
+                  for (final t in trackers) ...[
+                    const SizedBox(height: 24),
+                    _SectionLabel(t.displayName.toUpperCase()),
+                    const SizedBox(height: 12),
+                    for (final k in _kindsFor(t)) ...[
+                      _HubRow(
+                        icon: _iconFor(k),
+                        tint: _tintFor(t),
+                        title: _titleFor(context, t, k),
+                        desc: _descFor(context, k),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                MyListScreen(initialTracker: t, initialKind: k),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ],
               ),
             ),
           ],
-          for (final t in trackers) ...[
-            const SizedBox(height: 28),
-            _SectionLabel(t.displayName.toUpperCase()),
-            const SizedBox(height: 12),
-            for (final k in _kindsFor(t)) ...[
-              _HubRow(
-                icon: _iconFor(k),
-                tint: _tintFor(t),
-                title: _titleFor(context, t, k),
-                desc: _descFor(context, k),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        MyListScreen(initialTracker: t, initialKind: k),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -147,12 +157,13 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 4),
-    child: Text(text, style: AppText.overline),
+    child: Text(
+      text,
+      style: AppText.overline.copyWith(color: AppColors.auraAmber),
+    ),
   );
 }
 
-/// Same furniture as the Sources hub's row, so drilling into either reads the
-/// same way.
 class _HubRow extends StatelessWidget {
   const _HubRow({
     required this.icon,
@@ -170,47 +181,45 @@ class _HubRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.surface2,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: tint, size: 24),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: AppText.headline,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(desc, style: AppText.caption),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
-            ],
+    return AuraSurfaceCard(
+      onTap: onTap,
+      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tint.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: tint.withValues(alpha: 0.28)),
+            ),
+            child: Icon(icon, color: tint, size: 22),
           ),
-        ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: AppText.headline.copyWith(fontSize: 15.5),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 3),
+                Text(desc, style: AppText.caption),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: AppColors.textSecondary,
+          ),
+        ],
       ),
     );
   }

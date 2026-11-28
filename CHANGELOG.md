@@ -8,6 +8,19 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.8 - 2026-11-28
+
+### Unified Inkbound Aura UI, Onboarding Auto-Install & Multi-Select Source Priority
+
+- **Unified Inkbound Studio (Aura) Design Across Every Screen**:
+  - Unified the entire phone app under the Home & Profile obsidian-and-glass aesthetic (`#07080D` canvas, top ambient indigo/amber radial glow, two-line editorial headers, circular frosted glass action pills, frosted search capsules, and hairline-bordered obsidian cards) across **My List**, **Sources**, **History**, **Downloads**, **Detail**, **Global Novel Search**, **Browse Source**, **LNReader Sources**, **Providers Hub**, **Source Priority**, **Genres**, **Lists**, and **Notifications**.
+  - Polished Netflix-style Top 10 ranked cards, Spotlight hero, and translucent floating dock harmony.
+- **Novel-Only Onboarding & Clean Feed**:
+  - Auto-installs the official LNReader novel repository during first-run onboarding and lets users choose pinned sources immediately.
+  - Eliminated AniList fallback data and hidden Lists/Genres clutter on the novel-only Home screen.
+- **Multi-Select Source Priority**:
+  - Added live search, status filter chips (`All`, `Selected`, `Healthy`), multi-select checkboxes, and one-tap **Move to Top** ordering for preferred novel sources.
+
 ## 4.2.7 - 2026-11-28
 
 ### Complete Reimagined Home Experience & Navigation Polish

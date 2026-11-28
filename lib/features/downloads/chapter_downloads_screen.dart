@@ -14,7 +14,7 @@ import '../../core/mode/novel_only.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/ui/app_dialog.dart';
-import '../../core/ui/settings_widgets.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/states.dart';
 import '../../l10n/l10n.dart';
 import '../reader/manga_reader_screen.dart';
@@ -69,41 +69,49 @@ class _ChapterDownloadsScreenState extends State<ChapterDownloadsScreen> {
     final l10n = context.l10n;
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: settingsAppBar(
-        isNovel ? l10n.novelDownloads : l10n.mangaDownloads,
-      ),
-      // Only the box is watched here. The downloader fires per page, and
-      // rebuilding a few thousand rows twice a second for a progress bar on one
-      // of them is what made this screen crawl — the progress tiles subscribe
-      // to it themselves instead.
-      body: ValueListenableBuilder<Box<Map>>(
-        valueListenable: store.listenable(),
-        builder: (context, box, _) {
-          final all = store.all();
-          if (!all.any((c) => c.mode == widget.mode)) {
-            return EmptyState(
-              icon: isNovel ? Icons.article_outlined : Icons.menu_book_outlined,
-              message: isNovel
-                  ? l10n.novelChaptersYouDownloadAppearHere
-                  : l10n.mangaChaptersYouDownloadAppearHere,
-            );
-          }
-          final sections = _sections(all, l10n);
-          return Column(
-            children: [
-              _searchField(),
-              Expanded(
-                // Lazily — a saved series can be thousands of rows, and the
-                // eager ListView built every one of them before the first
-                // frame.
-                child: ListView.builder(
-                  itemCount: sections.length,
-                  itemBuilder: (context, i) => sections[i](),
-                ),
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            AuraPageHeader(
+              eyebrow: 'OFFLINE CHAPTERS',
+              title: isNovel ? l10n.novelDownloads : l10n.mangaDownloads,
+              showBack: true,
+            ),
+            Expanded(
+              child: ValueListenableBuilder<Box<Map>>(
+                valueListenable: store.listenable(),
+                builder: (context, box, _) {
+                  final all = store.all();
+                  if (!all.any((c) => c.mode == widget.mode)) {
+                    return EmptyState(
+                      icon: isNovel
+                          ? Icons.article_outlined
+                          : Icons.menu_book_outlined,
+                      message: isNovel
+                          ? l10n.novelChaptersYouDownloadAppearHere
+                          : l10n.mangaChaptersYouDownloadAppearHere,
+                    );
+                  }
+                  final sections = _sections(all, l10n);
+                  return Column(
+                    children: [
+                      _searchField(),
+                      Expanded(
+                        child: ListView.builder(
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom + 24,
+                          ),
+                          itemCount: sections.length,
+                          itemBuilder: (context, i) => sections[i](),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-            ],
-          );
-        },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -230,44 +238,13 @@ class _ChapterDownloadsScreenState extends State<ChapterDownloadsScreen> {
       );
   }
 
-  Widget _searchField() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      child: TextField(
-        controller: _searchCtrl,
-        onChanged: (v) => setState(() => _query = v),
-        style: AppText.body.copyWith(color: AppColors.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: context.l10n.searchDownloads,
-          hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            color: AppColors.textTertiary,
-          ),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: AppColors.textTertiary,
-                  ),
-                  onPressed: () {
-                    _searchCtrl.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-          filled: true,
-          fillColor: AppColors.surface,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _searchField() => AuraSearchBar(
+    controller: _searchCtrl,
+    hintText: context.l10n.searchDownloads,
+    margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+    onChanged: (v) => setState(() => _query = v),
+    onClear: () => setState(() => _query = ''),
+  );
 }
 
 /// Small glyph that tells a manga chapter from a novel one at a glance.

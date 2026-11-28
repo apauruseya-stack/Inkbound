@@ -77,7 +77,7 @@ class _RowSkeletonState extends State<RowSkeleton>
                   itemBuilder: (context, index) => Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       child: SizedBox(
                         width: widget.itemWidth,
                         height: widget.itemHeight,

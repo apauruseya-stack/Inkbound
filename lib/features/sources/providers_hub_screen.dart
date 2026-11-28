@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/settings_widgets.dart';
 
 import '../../core/app_mode.dart';
@@ -184,9 +185,10 @@ class _HubPhoneView extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: settingsAppBar(context.l10n.providers),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
+      body: AuraAmbientCanvas(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+          children: [
           _HubHeader(
             total: total,
             // +1 for the always-shown Manga & Novel row — not a separate
@@ -283,6 +285,7 @@ class _HubPhoneView extends StatelessWidget {
               ),
           ],
         ],
+        ),
       ),
     );
   }
@@ -299,7 +302,14 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 4),
-    child: Text(text, style: AppText.overline),
+    child: Text(
+      text,
+      style: AppText.overline.copyWith(
+        color: AppColors.auraAmber.withValues(alpha: 0.85),
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.3,
+      ),
+    ),
   );
 }
 
@@ -445,15 +455,24 @@ class _EcoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(14),
+    return Container(
+      decoration: BoxDecoration(
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: active
+              ? AppColors.auraAmber.withValues(alpha: 0.35)
+              : Colors.white.withValues(alpha: 0.08),
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          child: Row(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            child: Row(
             children: [
               Container(
                 width: 48,
@@ -541,6 +560,7 @@ class _EcoRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

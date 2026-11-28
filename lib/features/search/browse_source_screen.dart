@@ -15,6 +15,7 @@ import '../../core/repository/source_domain_overrides.dart';
 import '../../core/repository/source_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/content_row.dart';
 import '../../core/ui/states.dart';
 import '../../core/ui/poster_card.dart';
@@ -434,106 +435,143 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.bg,
-        title: _searching
-            ? TextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                style: AppText.body.copyWith(color: AppColors.textPrimary),
-                cursorColor: AppColors.accent,
-                decoration: InputDecoration(
-                  hintText: context.l10n.search2,
-                  hintStyle: AppText.body,
-                  border: InputBorder.none,
-                ),
-                onSubmitted: (q) => context.read<BrowseSourceCubit>().search(q),
-              )
-            : Text(widget.title, style: AppText.headline),
-        actions: [
-          if (_canFilter && !_searching)
-            BlocBuilder<BrowseSourceCubit, BrowseSourceState>(
-              buildWhen: (a, b) => a.filtersJson != b.filtersJson,
-              builder: (context, state) {
-                final on = state.filtersJson.isNotEmpty;
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: Icon(
-                        on
-                            ? Icons.filter_list_rounded
-                            : Icons.filter_list_outlined,
-                        color: on ? AppColors.accent : null,
-                      ),
-                      tooltip: context.l10n.sourceFilters,
-                      onPressed: () => _openFilters(state.filtersJson),
-                    ),
-                    // The sheet's Reset only restores default VALUES, and those
-                    // still serialise to a selection, so it can't be the way
-                    // back to the unfiltered catalogue. Without this there
-                    // isn't one.
-                    if (on)
-                      IconButton(
-                        icon: const Icon(Icons.filter_list_off_rounded),
-                        tooltip: context.l10n.clearFilters,
-                        onPressed: () =>
-                            context.read<BrowseSourceCubit>().applyFilters(''),
-                      ),
-                  ],
-                );
-              },
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            _buildHeader(context),
+            SizedBox(
+              height: 2,
+              child: _linking
+                  ? LinearProgressIndicator(
+                      minHeight: 2,
+                      color: AppColors.auraAmber,
+                      backgroundColor: Colors.transparent,
+                    )
+                  : null,
             ),
-          IconButton(
-            icon: Icon(_searching ? Icons.close_rounded : Icons.search),
-            tooltip: _searching
-                ? context.l10n.clear
-                : context.l10n.searchThisSource,
-            onPressed: _searching ? () => _stopSearch(context) : _startSearch,
-          ),
-          _SourceOverflowMenu(
-            hasSettings: _hasSettings,
-            canSolveCloudflare: _canSolveCloudflare,
-            canOpenInBrowser: _canOpenInBrowser,
-            canSignIn: _canSignIn,
-            canResetData: _canResetData,
-            onSettings: () => source_actions.openSourceSettings(
-              context,
-              widget.sourceId,
-              _displayName,
-            ),
-            onSolveCloudflare: _solveCloudflare,
-            onOpenInBrowser: _openInBrowser,
-            onSignIn: () => source_actions.openSourceWebView(widget.sourceId),
-            onEditDomain: _editDomain,
-            onResetData: _confirmResetData,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 2,
-            child: _linking
-                ? const LinearProgressIndicator(minHeight: 2)
-                : null,
-          ),
-          Expanded(child: _body(context)),
-        ],
+            Expanded(child: _body(context)),
+          ],
+        ),
       ),
     );
   }
 
+  Widget _buildHeader(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+    if (_searching) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, topPad + 10, 12, 8),
+        child: Row(
+          children: [
+            AuraActionPill(
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onTap: () => Navigator.of(context).maybePop(),
+              margin: const EdgeInsets.only(right: 10),
+            ),
+            Expanded(
+              child: AuraSearchBar(
+                controller: _controller,
+                focusNode: _focusNode,
+                autofocus: true,
+                hintText: context.l10n.search2,
+                margin: EdgeInsets.zero,
+                onSubmitted: (q) => context.read<BrowseSourceCubit>().search(q),
+                onClear: () => context.read<BrowseSourceCubit>().clearSearch(),
+              ),
+            ),
+            AuraActionPill(
+              icon: Icons.close_rounded,
+              tooltip: context.l10n.clear,
+              onTap: () => _stopSearch(context),
+            ),
+            _SourceOverflowMenu(
+              hasSettings: _hasSettings,
+              canSolveCloudflare: _canSolveCloudflare,
+              canOpenInBrowser: _canOpenInBrowser,
+              canSignIn: _canSignIn,
+              canResetData: _canResetData,
+              onSettings: () => source_actions.openSourceSettings(
+                context,
+                widget.sourceId,
+                _displayName,
+              ),
+              onSolveCloudflare: _solveCloudflare,
+              onOpenInBrowser: _openInBrowser,
+              onSignIn: () => source_actions.openSourceWebView(widget.sourceId),
+              onEditDomain: _editDomain,
+              onResetData: _confirmResetData,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return AuraPageHeader(
+      eyebrow: _ecosystem.toUpperCase(),
+      title: widget.title,
+      showBack: true,
+      actions: [
+        if (_canFilter)
+          BlocBuilder<BrowseSourceCubit, BrowseSourceState>(
+            buildWhen: (a, b) => a.filtersJson != b.filtersJson,
+            builder: (context, state) {
+              final on = state.filtersJson.isNotEmpty;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AuraActionPill(
+                    icon: on
+                        ? Icons.filter_list_rounded
+                        : Icons.filter_list_outlined,
+                    tooltip: context.l10n.sourceFilters,
+                    accent: on,
+                    onTap: () => _openFilters(state.filtersJson),
+                  ),
+                  if (on)
+                    AuraActionPill(
+                      icon: Icons.filter_list_off_rounded,
+                      tooltip: context.l10n.clearFilters,
+                      onTap: () =>
+                          context.read<BrowseSourceCubit>().applyFilters(''),
+                    ),
+                ],
+              );
+            },
+          ),
+        AuraActionPill(
+          icon: Icons.search_rounded,
+          tooltip: context.l10n.searchThisSource,
+          onTap: _startSearch,
+        ),
+        _SourceOverflowMenu(
+          hasSettings: _hasSettings,
+          canSolveCloudflare: _canSolveCloudflare,
+          canOpenInBrowser: _canOpenInBrowser,
+          canSignIn: _canSignIn,
+          canResetData: _canResetData,
+          onSettings: () => source_actions.openSourceSettings(
+            context,
+            widget.sourceId,
+            _displayName,
+          ),
+          onSolveCloudflare: _solveCloudflare,
+          onOpenInBrowser: _openInBrowser,
+          onSignIn: () => source_actions.openSourceWebView(widget.sourceId),
+          onEditDomain: _editDomain,
+          onResetData: _confirmResetData,
+        ),
+      ],
+    );
+  }
+
   Widget _body(BuildContext context) {
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 24;
     return Column(
       children: [
-        // Above the rows, not the search field — matches the mockup, and
-        // keeps the search AppBar exactly as it was.
         if (!_searching)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: _SourceIdentityHeader(
               name: _displayName,
               ecosystem: _ecosystem,
@@ -553,10 +591,6 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (state.failed || state.sections.isEmpty) {
-                // A source that answers with nothing used to be a dead end:
-                // the reason is usually a Cloudflare challenge or a blip, and
-                // both are fixable from right here rather than from the
-                // overflow menu the user has no reason to open.
                 final blocked = CfSolveNeeded.sourceFlagged(widget.sourceId);
                 return EmptyState(
                   icon: blocked
@@ -574,7 +608,7 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
                 );
               }
               return ListView.builder(
-                padding: const EdgeInsets.only(bottom: 24),
+                padding: EdgeInsets.only(bottom: bottomPad),
                 itemCount: state.sections.length,
                 itemBuilder: (_, i) {
                   final section = state.sections[i];
@@ -638,10 +672,6 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
     }
     final cubit = context.read<BrowseSourceCubit>();
     return NotificationListener<ScrollNotification>(
-      // Keep paging as you scroll, the way the extensions' own browse does.
-      // Fires a screen early so the next page is usually there before you
-      // reach the bottom; the cubit ignores the call while one is in flight
-      // or once the source stops returning anything new.
       onNotification: (n) {
         if (n.metrics.pixels >=
             n.metrics.maxScrollExtent - n.metrics.viewportDimension) {
@@ -650,14 +680,18 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
         return false;
       },
       child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3,
           childAspectRatio: posterGridAspect(context),
           crossAxisSpacing: 12,
           mainAxisSpacing: 16,
         ),
-        // One trailing cell for the spinner while the next page is coming.
         itemCount: results.length + (state.loadingMore ? 1 : 0),
         itemBuilder: (_, i) {
           if (i >= results.length) {
@@ -732,52 +766,66 @@ class _SourceOverflowMenu extends StatelessWidget {
       future: hasSettings,
       builder: (context, snapshot) {
         final settingsReady = snapshot.data ?? false;
-        return PopupMenuButton<VoidCallback>(
-          icon: const Icon(Icons.more_vert_rounded),
-          onSelected: (action) => action(),
-          itemBuilder: (context) => [
-            if (settingsReady)
-              PopupMenuItem<VoidCallback>(
-                value: onSettings,
-                child: Text(context.l10n.sourceSettings),
-              ),
-            if (canSolveCloudflare)
-              PopupMenuItem<VoidCallback>(
-                value: onSolveCloudflare,
-                child: Text(context.l10n.solveCloudflare),
-              ),
-            // Above the external browser on purpose: this one opens the site
-            // in the app's OWN webview, so cookies earned by signing in land
-            // in the jar the source's requests actually use. A sign-in done in
-            // Chrome gives the app nothing.
-            if (canSignIn)
-              PopupMenuItem<VoidCallback>(
-                value: onSignIn,
-                child: Row(
-                  children: [
-                    const Icon(Icons.login_rounded, size: 20),
-                    const SizedBox(width: 12),
-                    Text(context.l10n.signInToSource),
-                  ],
-                ),
-              ),
-            if (canOpenInBrowser)
-              PopupMenuItem<VoidCallback>(
-                value: onOpenInBrowser,
-                child: Text(context.l10n.openSourceSite),
-              ),
-            // Always offered: it exists precisely for the case where the
-            // reported domain is wrong, so it cannot gate on that domain.
-            PopupMenuItem<VoidCallback>(
-              value: onEditDomain,
-              child: Text(context.l10n.sourceDomain),
+        return Container(
+          margin: const EdgeInsets.only(left: 8),
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.07),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          child: PopupMenuButton<VoidCallback>(
+            padding: EdgeInsets.zero,
+            color: Color.lerp(AppColors.bg, AppColors.surface, 0.9),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
             ),
-            if (canResetData)
+            icon: const Icon(
+              Icons.more_vert_rounded,
+              size: 19,
+              color: AppColors.textPrimary,
+            ),
+            onSelected: (action) => action(),
+            itemBuilder: (context) => [
+              if (settingsReady)
+                PopupMenuItem<VoidCallback>(
+                  value: onSettings,
+                  child: Text(context.l10n.sourceSettings),
+                ),
+              if (canSolveCloudflare)
+                PopupMenuItem<VoidCallback>(
+                  value: onSolveCloudflare,
+                  child: Text(context.l10n.solveCloudflare),
+                ),
+              if (canSignIn)
+                PopupMenuItem<VoidCallback>(
+                  value: onSignIn,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.login_rounded, size: 20),
+                      const SizedBox(width: 12),
+                      Text(context.l10n.signInToSource),
+                    ],
+                  ),
+                ),
+              if (canOpenInBrowser)
+                PopupMenuItem<VoidCallback>(
+                  value: onOpenInBrowser,
+                  child: Text(context.l10n.openSourceSite),
+                ),
               PopupMenuItem<VoidCallback>(
-                value: onResetData,
-                child: Text(context.l10n.reset),
+                value: onEditDomain,
+                child: Text(context.l10n.sourceDomain),
               ),
-          ],
+              if (canResetData)
+                PopupMenuItem<VoidCallback>(
+                  value: onResetData,
+                  child: Text(context.l10n.reset),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -785,8 +833,7 @@ class _SourceOverflowMenu extends StatelessWidget {
 }
 
 /// Rounded initial tile + name + small ecosystem/language/kind tag pills,
-/// above the rows — so a source's own catalogue reads as its own place
-/// rather than a bare list under an AppBar title.
+/// wrapped inside an obsidian glass card.
 class _SourceIdentityHeader extends StatelessWidget {
   const _SourceIdentityHeader({
     required this.name,
@@ -801,82 +848,88 @@ class _SourceIdentityHeader extends StatelessWidget {
   final String ecosystem;
   final String? language;
   final String kind;
-
-  /// Logo url resolved like the browse list's tiles. Null → letter tile.
   final String? icon;
-
-  /// Shared-element tag with the browse list's tile. Null → no animation.
   final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
     final tile = SourceIconTile(name: name, icon: icon, size: 52);
     final tag = heroTag;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        if (tag == null)
-          tile
-        else
-          Hero(tag: tag, child: tile),
-        const SizedBox(width: 13),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                name,
-                style: AppText.body.copyWith(
-                  color: AppColors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+    return AuraSurfaceCard(
+      padding: const EdgeInsets.all(14),
+      borderRadius: 18,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (tag == null)
+            tile
+          else
+            Hero(tag: tag, child: tile),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  name,
+                  style: AppText.body.copyWith(
+                    color: AppColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _IdentityTag(ecosystem),
-                  if (language != null && language!.isNotEmpty)
-                    _IdentityTag(language!),
-                  _IdentityTag(kind),
-                ],
-              ),
-            ],
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _IdentityTag(ecosystem, highlight: true),
+                    if (language != null && language!.isNotEmpty)
+                      _IdentityTag(language!),
+                    _IdentityTag(kind),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// One small uppercase pill under the identity block ("MIHON", "EN",
-/// "MANGA") — never printed for data we don't actually have (see the callers
-/// above), just omitted.
 class _IdentityTag extends StatelessWidget {
-  const _IdentityTag(this.text);
+  const _IdentityTag(this.text, {this.highlight = false});
 
   final String text;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.surface2,
-        borderRadius: BorderRadius.circular(6),
+        color: highlight
+            ? AppColors.auraAmber.withValues(alpha: 0.14)
+            : Color.lerp(AppColors.bg, AppColors.surface2, 0.85),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: highlight
+              ? AppColors.auraAmber.withValues(alpha: 0.35)
+              : Colors.white.withValues(alpha: 0.08),
+        ),
       ),
       child: Text(
         text.toUpperCase(),
         style: AppText.caption.copyWith(
-          color: AppColors.textSecondary,
+          color: highlight ? AppColors.auraAmber : AppColors.textSecondary,
           fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.3,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
       ),
     );

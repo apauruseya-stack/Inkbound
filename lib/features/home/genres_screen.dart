@@ -6,13 +6,16 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/di/injector.dart';
+import '../../core/mode/content_mode.dart';
 import '../../core/mode/content_mode_cubit.dart';
+import '../../core/mode/novel_only.dart';
 import '../../core/models/home_section.dart';
 import '../../core/models/media_item.dart';
 import '../../core/playback/playback_prefs.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/ui/app_toast.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/zmode/anilist_catalogue.dart';
 import '../../core/zmode/genre_catalog.dart';
 import '../../core/zmode/metadata_filters.dart';
@@ -21,6 +24,7 @@ import '../../core/zmode/zmode_ids.dart';
 import '../../core/zmode/zmode_module.dart';
 import '../../core/zmode/zmode_prefs.dart';
 import '../../l10n/l10n.dart';
+import '../search/novel_global_search_screen.dart';
 import 'cubit/home_cubit.dart';
 import 'search_screen.dart';
 
@@ -119,7 +123,9 @@ class _GenresScreenState extends State<GenresScreen> {
   }
 
   bool get _adultAllowed =>
-      sl.isRegistered<PlaybackPrefs>() && sl<PlaybackPrefs>().adultMetadata;
+      !kNovelOnly &&
+      sl.isRegistered<PlaybackPrefs>() &&
+      sl<PlaybackPrefs>().adultMetadata;
 
   @override
   void initState() {
@@ -135,7 +141,7 @@ class _GenresScreenState extends State<GenresScreen> {
   /// you already had. Only AniList is asked; TMDB's genres are a different
   /// vocabulary with their own ids and stay built in.
   Future<void> _refreshGenres() async {
-    if (!GenreCatalog.isStale) return;
+    if (kNovelOnly || !GenreCatalog.isStale) return;
     if (!sl.isRegistered<Dio>()) return;
     // Built here rather than pulled from GetIt: the catalogue is a thin
     // wrapper over one function and is not registered, and this is a single
@@ -148,6 +154,7 @@ class _GenresScreenState extends State<GenresScreen> {
   }
 
   Future<void> _loadAdultArt() async {
+    if (kNovelOnly) return;
     final kind = browseKindFor(
       sl<ContentModeCubit>().state,
       ZModePrefs.streamKind,
@@ -183,26 +190,37 @@ class _GenresScreenState extends State<GenresScreen> {
     final art = {..._artByGenre(), kAdultGenre: ?_adultArt};
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.bg,
-        title: Text(context.l10n.genres, style: AppText.barTitle),
-      ),
-      body: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-        itemCount: genres.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          // Wide and short: a genre is one or two words, and taller tiles just
-          // push the back half of the list below the fold. "Mahou Shoujo" is
-          // the longest label and still sits on one line at this height.
-          childAspectRatio: 2.9,
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            AuraPageHeader(
+              eyebrow: 'DISCOVER',
+              title: context.l10n.genres,
+              showBack: true,
+            ),
+            Expanded(
+              child: GridView.builder(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  8,
+                  16,
+                  MediaQuery.paddingOf(context).bottom + 32,
+                ),
+                itemCount: genres.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 2.9,
+                ),
+                itemBuilder: (_, i) {
+                  final g = genres[i];
+                  return _GenreTile(genre: g, kind: kind, art: art[g]);
+                },
+              ),
+            ),
+          ],
         ),
-        itemBuilder: (_, i) {
-          final g = genres[i];
-          return _GenreTile(genre: g, kind: kind, art: art[g]);
-        },
       ),
     );
   }
@@ -224,6 +242,18 @@ class _GenreTile extends StatelessWidget {
   /// same unfiltered list and Simkl ignores its own `genre`, so without this
   /// the tap would look like it worked and quietly show the wrong titles.
   void _open(BuildContext context) {
+    final isNovel =
+        kNovelOnly &&
+        (!sl.isRegistered<ContentModeCubit>() ||
+            sl<ContentModeCubit>().state == ContentMode.novel);
+    if (isNovel) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NovelGlobalSearchScreen(initialQuery: genre),
+        ),
+      );
+      return;
+    }
     if (!sl<MetadataRepository>().supportsFilters) {
       final needed = (kind == ZKind.movie || kind == ZKind.tv)
           ? 'TMDB'
@@ -299,6 +329,16 @@ class _GenreTile extends StatelessWidget {
           Material(
             color: Colors.transparent,
             child: InkWell(onTap: () => _open(context)),
+          ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.10),
+                ),
+              ),
+            ),
           ),
         ],
       ),

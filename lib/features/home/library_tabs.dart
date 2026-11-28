@@ -124,13 +124,12 @@ class LibraryTabsState extends State<LibraryTabs>
                     labelPadding: const EdgeInsets.only(right: 22),
                     indicatorSize: TabBarIndicatorSize.label,
                     indicator: UnderlineTabIndicator(
-                      borderSide: BorderSide(
-                        color: AppColors.accent,
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
+                      borderSide: const BorderSide(
+                        color: AppColors.auraAmber,
                         width: 2.5,
                       ),
                     ),
-                    // The row sat under a hairline; the grid below it reads as
-                    // its own block without one.
                     dividerColor: Colors.transparent,
                     splashFactory: NoSplash.splashFactory,
                     overlayColor: const WidgetStatePropertyAll(
@@ -146,12 +145,21 @@ class LibraryTabsState extends State<LibraryTabs>
               if (widget.onAdd != null)
                 GestureDetector(
                   onTap: widget.onAdd,
-                  child: const Padding(
-                    padding: EdgeInsets.fromLTRB(4, 8, 16, 10),
-                    child: Icon(
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    margin: const EdgeInsets.only(left: 4, right: 16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.07),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.11),
+                      ),
+                    ),
+                    child: const Icon(
                       Icons.add_rounded,
-                      size: 20,
-                      color: AppColors.textSecondary,
+                      size: 18,
+                      color: AppColors.textPrimary,
                     ),
                   ),
                 ),
@@ -173,8 +181,12 @@ class LibraryTabsState extends State<LibraryTabs>
     // Distance from this tab, so a half-finished swipe is half-coloured.
     final at = _c.animation?.value ?? _c.index.toDouble();
     final near = (1 - (at - i).abs()).clamp(0.0, 1.0);
-    final label = Color.lerp(AppColors.textSecondary, AppColors.accent, near)!;
-    final count = Color.lerp(AppColors.textTertiary, AppColors.accent, near)!;
+    final label = Color.lerp(
+      AppColors.textSecondary,
+      AppColors.auraAmber,
+      near,
+    )!;
+    final count = Color.lerp(AppColors.textTertiary, AppColors.auraAmber, near)!;
     return Tab(
       height: 42,
       child: GestureDetector(
@@ -190,10 +202,25 @@ class LibraryTabsState extends State<LibraryTabs>
                 fontSize: 14.5,
               ),
             ),
-            const SizedBox(width: 4),
-            Text(
-              '${t.count}',
-              style: AppText.caption.copyWith(color: count, fontSize: 12),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: Color.lerp(
+                  Colors.white.withValues(alpha: 0.06),
+                  AppColors.auraAmber.withValues(alpha: 0.16),
+                  near,
+                ),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${t.count}',
+                style: AppText.caption.copyWith(
+                  color: count,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),

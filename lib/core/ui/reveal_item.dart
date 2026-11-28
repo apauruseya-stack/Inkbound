@@ -48,13 +48,18 @@ class _RevealItemState extends State<RevealItem>
   /// as movement at all.
   static const double _travel = 28;
 
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _c!,
+    curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+  );
+
   @override
   void initState() {
     super.initState();
     if (!AnimationPrefs.listAnimations || sl<AppMode>().isTv) return;
     _c = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 340),
     );
   }
 
@@ -67,11 +72,9 @@ class _RevealItemState extends State<RevealItem>
   void _onVisible(VisibilityInfo info) {
     if (_fired || !mounted || info.visibleFraction <= 0) return;
     _fired = true;
-    // Cascade across a screenful. The old stagger was `index % 4`, which reset
-    // every fourth card, so items 4, 8, 12… all started together and there was
-    // no wave. Modulo 8 with a longer step reads as one continuous run, and
-    // stays capped so a long list never accumulates a visible lag.
-    final delay = Duration(milliseconds: 45 * (widget.index % 8));
+    // Cascade across a screenful. Modulo 8 with a short step reads as one
+    // continuous run and stays capped so a long list never lags.
+    final delay = Duration(milliseconds: 32 * (widget.index % 8));
     Future.delayed(delay, () {
       if (mounted) _c?.forward();
     });
@@ -84,30 +87,33 @@ class _RevealItemState extends State<RevealItem>
     return VisibilityDetector(
       key: _visKey,
       onVisibilityChanged: _onVisible,
-      child: AnimatedBuilder(
-        animation: c,
-        child: widget.child,
-        builder: (context, child) {
-          final t = Curves.easeOutCubic.transform(c.value);
-          // Full opacity arrives a little before the movement settles, so the
-          // card is readable while it's still easing into place.
-          final fade = Curves.easeOut.transform((c.value * 1.4).clamp(0.0, 1.0));
-          return switch (_style) {
-            ListAnimStyle.fade => Opacity(opacity: fade, child: child),
-            ListAnimStyle.zoom => Opacity(
-              opacity: fade,
-              child: Transform.scale(scale: 0.85 + 0.15 * t, child: child),
-            ),
-            ListAnimStyle.rise => Opacity(
-              opacity: fade,
-              child: Transform.translate(
-                offset: Offset(0, (1 - t) * _travel),
-                // The lift, rather than just a drift upwards.
-                child: Transform.scale(scale: 0.94 + 0.06 * t, child: child),
+      child: FadeTransition(
+        // FadeTransition composites alpha on the GPU without an offscreen
+        // saveLayer pass (unlike Opacity), keeping horizontal flings at 120fps.
+        opacity: _fade,
+        child: _style == ListAnimStyle.fade
+            ? widget.child
+            : AnimatedBuilder(
+                animation: c,
+                child: widget.child,
+                builder: (context, child) {
+                  final t = Curves.easeOutCubic.transform(c.value);
+                  return switch (_style) {
+                    ListAnimStyle.fade => child!,
+                    ListAnimStyle.zoom => Transform.scale(
+                      scale: 0.90 + 0.10 * t,
+                      child: child,
+                    ),
+                    ListAnimStyle.rise => Transform.translate(
+                      offset: Offset(0, (1 - t) * _travel),
+                      child: Transform.scale(
+                        scale: 0.95 + 0.05 * t,
+                        child: child,
+                      ),
+                    ),
+                  };
+                },
               ),
-            ),
-          };
-        },
       ),
     );
   }

@@ -101,6 +101,7 @@ import '../../core/zmode/match_store.dart';
 import '../../core/zmode/zmode_ids.dart';
 import '../../core/aniyomi/aniyomi_image_provider.dart';
 import '../../core/mihon/mihon_image_provider.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/badge.dart';
 import '../../core/ui/route_observer.dart';
 import '../../core/ui/states.dart';
@@ -2076,6 +2077,15 @@ class _DetailViewState extends State<_DetailView>
           shadowColor: Colors.transparent,
           centerTitle: false,
           titleSpacing: 0,
+          leadingWidth: 58,
+          leading: Center(
+            child: AuraActionPill(
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              margin: const EdgeInsets.only(left: 10),
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ),
           // PRESERVED EFFECT: title fades in once the hero scrolls past.
           title: AnimatedOpacity(
             opacity: _showAppBarTitle ? 1.0 : 0.0,
@@ -2331,6 +2341,7 @@ class _DetailViewState extends State<_DetailView>
                     // key in every locale for one action slot.
                     label: 'Listen',
                     tooltip: 'Listen to this novel',
+                    accentColor: AppColors.auraIndigo,
                     onTap: () => _openReader(
                       eps,
                       _readResumeIndex(eps).index,
@@ -2380,11 +2391,11 @@ class _DetailViewState extends State<_DetailView>
               // never centered/spread (matches Sozo Read).
               padding: const EdgeInsets.only(left: 16),
               labelPadding: const EdgeInsets.only(right: 24),
-              labelColor: AppColors.accent,
+              labelColor: AppColors.auraAmber,
               unselectedLabelColor: AppColors.textSecondary,
               indicatorSize: TabBarIndicatorSize.label,
-              indicator: UnderlineTabIndicator(
-                borderSide: BorderSide(color: AppColors.accent, width: 2.5),
+              indicator: const UnderlineTabIndicator(
+                borderSide: BorderSide(color: AppColors.auraAmber, width: 2.5),
                 // Bottom inset lifts the line toward the label. A Tab is 46
                 // high for 15px text, so the indicator otherwise draws at the
                 // bottom of that box with a visible gap under the word.

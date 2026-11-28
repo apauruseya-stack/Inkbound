@@ -5,6 +5,7 @@ import '../../core/di/injector.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/poster_card.dart';
 import '../../core/ui/reveal_item.dart';
 import 'see_all_screen_tv.dart';
@@ -273,79 +274,62 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
     final empty = searching && !_searching && _results!.isEmpty;
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.bg,
-        title: _searchOpen
-            ? _searchField()
-            : Text(widget.title, style: AppText.headline),
-        // With the field open the back button means "leave the search", not
-        // "leave the screen". Left as the route's own back button, the reader
-        // who meant to correct a typo would instead lose the row they came from
-        // — and the search would be the only thing they could not go back to.
-        leading: _searchOpen
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Back to the list',
-                onPressed: _closeSearch,
-              )
-            : null,
-        actions: _searchOpen
-            ? null
-            : [
-                // Only when the caller can actually search. A See All over a
-                // saved list or a set of search results has nothing to search,
-                // and a field that searches nothing is worse than no field.
-                if (widget.onSearch != null)
-                  IconButton(
-                    icon: const Icon(Icons.search_rounded),
-                    tooltip: 'Search this source',
-                    onPressed: _openSearch,
-                  ),
-              ],
-      ),
-      body: _searching
-          ? const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : empty
-          ? _emptyState()
-          : GridView.builder(
-              controller: _controller,
-              padding: const EdgeInsets.all(16),
-              cacheExtent: 800,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                childAspectRatio: posterGridAspect(context),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 16,
-              ),
-              itemCount: _visible.length,
-              itemBuilder: (context, i) {
-                final item = _visible[i];
-                return RevealItem(
-                  index: i,
-                  child: PosterCard(
-                    title: item.title,
-                    imageUrl: item.cover,
-                    headers: item.coverHeaders,
-                    tags: widget.tagsFor?.call(item) ?? const [],
-                    qualityBadge: item.quality,
-                    scoreBadge: item.score,
-                    dubBadge: item.dubBadge,
-                    cellWidth: cellW,
-                    onTap: () => widget.onTap(item),
-                    onLongPress: widget.onLongPress == null
-                        ? null
-                        : () => widget.onLongPress!(item),
-                  ),
-                );
-              },
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            _buildHeader(context),
+            Expanded(
+              child: _searching
+                  ? const Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : empty
+                  ? _emptyState()
+                  : GridView.builder(
+                      controller: _controller,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        8,
+                        16,
+                        MediaQuery.paddingOf(context).bottom + 24,
+                      ),
+                      cacheExtent: 800,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        childAspectRatio: posterGridAspect(context),
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 16,
+                      ),
+                      itemCount: _visible.length,
+                      itemBuilder: (context, i) {
+                        final item = _visible[i];
+                        return RevealItem(
+                          index: i,
+                          child: PosterCard(
+                            title: item.title,
+                            imageUrl: item.cover,
+                            headers: item.coverHeaders,
+                            tags: widget.tagsFor?.call(item) ?? const [],
+                            qualityBadge: item.quality,
+                            scoreBadge: item.score,
+                            dubBadge: item.dubBadge,
+                            cellWidth: cellW,
+                            onTap: () => widget.onTap(item),
+                            onLongPress: widget.onLongPress == null
+                                ? null
+                                : () => widget.onLongPress!(item),
+                          ),
+                        );
+                      },
+                    ),
             ),
-      // Bottom loading indicator while the next page is in flight.
+          ],
+        ),
+      ),
       bottomNavigationBar: showSpinner
           ? const SizedBox(
               height: 48,
@@ -361,52 +345,74 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
     );
   }
 
-  /// The search field, which replaces the row's title rather than sitting above
-  /// the grid: on a phone the grid starts 16px under the app bar, and a second
-  /// row of controls there costs a whole screenful of covers on a device that
-  /// already only fits three across.
-  Widget _searchField() => TextField(
-    controller: _searchController,
-    focusNode: _searchFocus,
-    autofocus: true,
-    textInputAction: TextInputAction.search,
-    style: AppText.headline,
-    cursorColor: AppColors.accent,
-    onSubmitted: _submitSearch,
-    decoration: InputDecoration(
-      hintText: 'Search this source',
-      border: InputBorder.none,
-      isDense: true,
-      suffixIcon: _searchController.text.isEmpty
-          ? null
-          : IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18),
-              tooltip: 'Clear',
-              onPressed: () => setState(_searchController.clear),
+  Widget _buildHeader(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+    if (_searchOpen) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, topPad + 10, 16, 8),
+        child: Row(
+          children: [
+            AuraActionPill(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back to the list',
+              onTap: _closeSearch,
+              margin: const EdgeInsets.only(right: 10),
             ),
-    ),
-    onChanged: (_) => setState(() {}),
-  );
+            Expanded(
+              child: AuraSearchBar(
+                controller: _searchController,
+                focusNode: _searchFocus,
+                autofocus: true,
+                hintText: 'Search this source',
+                margin: EdgeInsets.zero,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: _submitSearch,
+                onClear: () => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
-  /// Says which of the two "nothing here" cases this is.
-  ///
-  /// A source that failed and a source with no match for the title look
-  /// identical on screen otherwise, and they need opposite responses: retry vs
-  /// try another title.
+    return AuraPageHeader(
+      eyebrow: 'COLLECTION',
+      title: widget.title,
+      showBack: true,
+      actions: [
+        if (widget.onSearch != null)
+          AuraActionPill(
+            icon: Icons.search_rounded,
+            tooltip: 'Search this source',
+            onTap: _openSearch,
+          ),
+      ],
+    );
+  }
+
   Widget _emptyState() => Center(
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            _searchFailed
-                ? Icons.cloud_off_rounded
-                : Icons.search_off_rounded,
-            color: AppColors.textSecondary,
-            size: 34,
+          Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Icon(
+              _searchFailed
+                  ? Icons.cloud_off_rounded
+                  : Icons.search_off_rounded,
+              color: AppColors.textSecondary,
+              size: 30,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Text(
             _searchFailed
                 ? 'This source could not be searched. Try again in a moment.'

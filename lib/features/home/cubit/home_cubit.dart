@@ -278,7 +278,9 @@ String _normaliseSourceName(String raw) {
     //
     // Steps 2 and 3 are not in tension in practice: on the first run nothing
     // has been probed, so step 2 is empty and the five come up.
-    final pinned = PinnedSources.notifier.value.toSet();
+    final pinnedOrder = PinnedSources.notifier.value;
+    final pinned = pinnedOrder.toSet();
+    final usableIds = {for (final m in usable) m.id};
     final working = {
       for (final m in usable)
         if (health?.statusOf(m.id) == SourceHealth.ok) m.id,
@@ -289,8 +291,8 @@ String _normaliseSourceName(String raw) {
     };
 
     final ranked = <String>[
-      for (final m in usable)
-        if (pinned.contains(m.id)) m.id,
+      for (final id in pinnedOrder)
+        if (usableIds.contains(id)) id,
       for (final m in usable)
         if (!pinned.contains(m.id) && working.contains(m.id)) m.id,
       for (final m in usable)
@@ -302,7 +304,10 @@ String _normaliseSourceName(String raw) {
             !working.contains(m.id) &&
             !firstRun.contains(m.id)) m.id,
     ];
-    final candidates = ranked.take(_maxHomeNovelRows).toList();
+    final rowLimit = pinned.length > _maxHomeNovelRows
+        ? pinned.length.clamp(_maxHomeNovelRows, 12)
+        : _maxHomeNovelRows;
+    final candidates = ranked.take(rowLimit).toList();
     if (candidates.isEmpty) return null;
 
     final out = <HomeSection>[];
@@ -420,7 +425,9 @@ String _normaliseSourceName(String raw) {
     if (reset) _trackerCache = null;
     final sourceId = _repo.sourceId;
     final kind = _browseKind;
-    final cacheKey = kind?.name ?? 'all';
+    final cacheKey = (kNovelOnly && sourceId == ZmodeIds.sourceId)
+        ? 'novel_sources'
+        : (kind?.name ?? 'all');
     // Cold start with a remembered home: paint it on the first frame and
     // refresh silently underneath. Same rows, same order — only the wait is
     // gone. A miss simply keeps the normal loading state.
@@ -499,6 +506,10 @@ String _normaliseSourceName(String raw) {
     );
     if (novel != null) {
       sections = novel;
+    } else if (kNovelOnly && sourceId == ZmodeIds.sourceId) {
+      // Novel-only build: never fall back to AniList / MAL metadata catalogue
+      // when novel sources are missing or failed to respond.
+      sections = const <HomeSection>[];
     } else {
       try {
         final homeFuture = _repo.home();

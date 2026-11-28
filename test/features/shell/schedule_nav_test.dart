@@ -17,7 +17,9 @@ import 'package:watch_app/core/download/download_prefs.dart';
 import 'package:watch_app/core/mode/content_mode.dart';
 import 'package:watch_app/core/mode/content_mode_cubit.dart';
 import 'package:watch_app/core/models/home_section.dart';
+import 'package:watch_app/core/models/media_detail.dart';
 import 'package:watch_app/core/models/media_item.dart';
+import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/playback/list_status_store.dart';
 import 'package:watch_app/core/playback/my_list.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart';
@@ -36,7 +38,6 @@ import 'package:watch_app/core/schedule/coming_soon_service.dart';
 import 'package:watch_app/core/schedule/schedule_models.dart';
 import 'package:watch_app/core/search/title_suggestion_service.dart';
 import 'package:watch_app/core/state/active_source_cubit.dart';
-import 'package:watch_app/core/theme/app_colors.dart';
 import 'package:watch_app/core/theme/theme_controller.dart';
 import 'package:watch_app/core/tracker/mal_service.dart';
 import 'package:watch_app/core/tracker/simkl_service.dart';
@@ -46,19 +47,9 @@ import 'package:watch_app/core/zmode/metadata_repository.dart';
 import 'package:watch_app/core/zmode/zmode_prefs.dart';
 import 'package:watch_app/features/home/cubit/home_cubit.dart';
 import 'package:watch_app/features/home/home_screen.dart';
+import 'package:watch_app/features/prototype/aura_widgets.dart';
 import 'package:watch_app/features/shell/root_shell.dart';
 import 'package:watch_app/features/shell/root_shell_tv.dart';
-
-/// The gradient one of Home's cards is painting behind its label.
-List<Color> _cardFill(WidgetTester tester, String key) {
-  final box = tester.widget<DecoratedBox>(
-    find.descendant(
-      of: find.byKey(ValueKey(key)),
-      matching: find.byType(DecoratedBox),
-    ),
-  );
-  return ((box.decoration as BoxDecoration).gradient! as LinearGradient).colors;
-}
 
 // ── Minimal fakes (same shape as root_shell_tv_test.dart's harness) ────────
 
@@ -451,8 +442,12 @@ void main() {
     await tester.pumpWidget(wrap(const RootShell()));
     await tester.pumpAndSettle();
 
-    // Scope to the dock — it is the only blurred pill in the tree.
-    final dock = find.byType(BackdropFilter);
+    // Scope to the dock — Home also uses a frosted AuraGlassHeader now, so
+    // identify the floating dock pill via its Sources tab descendant.
+    final dock = find.ancestor(
+      of: dockLabel('Sources'),
+      matching: find.byType(BackdropFilter),
+    );
     expect(dock, findsOneWidget);
 
     // A box worth aiming at — checked COLLAPSED, which is the state that
@@ -520,55 +515,28 @@ void main() {
     expect(find.text('Schedule'), findsOneWidget);
   });
 
-  // Home's mode-cards row carries the Schedule card alongside the Manga/Novel
-  // switcher cards. Since Schedule left the dock this is the ONLY way in, so
-  // this test is now load-bearing rather than a second opinion. Anime mode
-  // only — Schedule has nothing to say in a reading mode.
-  // Schedule now lives behind the hub card rather than a card of its own, so
-  // the guarantee got stronger: it is reachable from every mode instead of
-  // vanishing in Manga and Novel the way the old Schedule card did.
-  testWidgets("Home's hub card shows in every mode", (tester) async {
+  // Novel-only Inkbound removes both the Lists hub card and Genres card from
+  // Home (My List has its own dock tab and Genres lives out of Home).
+  testWidgets('novel-only Home hides the Lists and Genres cards in every mode',
+      (tester) async {
     sl.registerSingleton<AppMode>(const AppMode(isTv: false));
+    sl.registerSingleton<MetadataRepository>(_FiltersRepo());
     await tester.pumpWidget(wrap(const RootShell()));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
+    expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
 
     for (final m in ContentMode.values) {
       await tester.runAsync(() => contentMode.setMode(m));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('home_lists_hub_card')),
-        findsOneWidget,
-        reason: 'Schedule has no other entry point in $m',
-      );
+      expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
+      expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
     }
   });
 
-  // The row used to be hidden entirely under Z Mode (`if (!ZModePrefs.enabled)`),
-  // which was survivable while Schedule also had a dock tab. It doesn't, so the
-  // card has to be there in BOTH modes or Schedule has no entry point at all.
-  // The hub label is a phrase, not a word, which is why it gets twice the width
-  // of a switcher. On the narrowest phone we support that is still three cards
-  // sharing one row, so pin the case that would ellipsise or overflow it.
-  testWidgets('the card row survives a narrow phone', (tester) async {
-    tester.view.physicalSize = const Size(320 * 3, 640 * 3);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  // The row above only ever holds one card, because no MetadataRepository is
-  // registered so Genres is hidden. Two cards splitting 320dp is the case
-  // that actually squeezes: "Schedule & lists" has to survive half a narrow
-  // phone next to Genres.
-  testWidgets('both cards fit side by side on a narrow phone', (tester) async {
+  testWidgets('Home layout survives a narrow 320dp phone without Lists/Genres',
+      (tester) async {
     tester.view.physicalSize = const Size(320 * 3, 640 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -578,51 +546,24 @@ void main() {
     await tester.pumpWidget(wrap(const RootShell()));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home_genres_card')), findsOneWidget);
-    // An overflow paints an exception rather than throwing, so this is what
-    // catches the row getting too tight.
-    expect(tester.takeException(), isNull);
-  });
-
-  // Nothing watched and nothing loaded: the last-resort fill. Pins that it is
-  // tinted rather than the old surface2 -> surface grey, and that the two
-  // cards do not land on the same tint (the "one wide slab" the accent was
-  // added to avoid in the first place).
-  testWidgets('with no art at all the cards are tinted, and differ', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    sl.registerSingleton<MetadataRepository>(_FiltersRepo());
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pumpAndSettle();
-
-    final hub = _cardFill(tester, 'home_lists_hub_card');
-    final genres = _cardFill(tester, 'home_genres_card');
-
-    expect(hub, isNot([AppColors.surface2, AppColors.surface]));
-    expect(hub, isNot(genres));
-  });
-
-  testWidgets('no Genres card when the catalogue cannot filter', (tester) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    sl.registerSingleton<MetadataRepository>(_FiltersRepo(supports: false));
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
     expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Home keeps the hub card with Z Mode on', (tester) async {
+  testWidgets('Home keeps Lists & Genres hidden with Z Mode toggled',
+      (tester) async {
     sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(wrap(const RootShell()));
+    sl.registerSingleton<MetadataRepository>(_FiltersRepo());
+    await tester.pumpWidget(wrap(const HomeScreen()));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
+    expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
 
     await tester.runAsync(() => ZModePrefs.setEnabled(true));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
+    expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
 
     await tester.runAsync(() => ZModePrefs.setEnabled(false));
     await tester.pumpAndSettle();
@@ -653,19 +594,91 @@ void main() {
     // header's icon-only action has a tooltip (not rendered as Text) instead.
     expect(find.text('Search'), findsNothing);
   });
+
+  testWidgets(
+    'novel-only phone HomeScreen renders Aura Home UI and survives 320dp width',
+    (tester) async {
+      tester.view.physicalSize = const Size(320 * 3, 720 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      sl.registerSingleton<AppMode>(const AppMode(isTv: false));
+
+      final items = List.generate(
+        5,
+        (i) => MediaItem(
+          id: 'novel-$i',
+          title: 'Chronicle $i',
+          url: 'https://example.com/novel-$i',
+          sourceId: 'lnr:novelfire',
+          type: ProviderType.novel,
+          score: 92 - i * 3,
+          genres: i == 0 ? const ['Fantasy', 'Action'] : const ['Fantasy'],
+          status: i == 1 ? MediaStatus.completed : MediaStatus.ongoing,
+        ),
+      );
+      final seededRepo = _PopulatedSourceRepo(items);
+      await sl.unregister<SourceRepository>();
+      await sl.unregister<CatalogueRepository>();
+      await sl.unregister<HomeCubit>();
+      sl.registerSingleton<SourceRepository>(seededRepo);
+      sl.registerSingleton<CatalogueRepository>(seededRepo);
+      sl.registerSingleton<HomeCubit>(HomeCubit(seededRepo));
+
+      await tester.pumpWidget(wrap(const HomeScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AuraGlassHeader), findsOneWidget);
+      expect(find.text('Inkbound'), findsOneWidget);
+      expect(find.text('For You'), findsOneWidget);
+      expect(find.text('Top Rated'), findsOneWidget);
+      expect(find.byType(AuraHeroSpotlight), findsOneWidget);
+      expect(find.byType(AuraRankedCard), findsWidgets);
+      expect(find.byType(AuraPosterCard), findsWidgets);
+      expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
+      expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
+
+      // Scroll only the horizontal filter strip so 'Completed' stays below
+      // the sticky AuraGlassHeader, then tap it to verify live filtering.
+      final filterStrip = find.ancestor(
+        of: find.text('For You'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      await tester.drag(filterStrip, const Offset(-500, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chronicle 1'), findsWidgets);
+      expect(find.text('Chronicle 0'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 /// Home reads only [MetadataRepository.supportsFilters] to decide whether the
 /// Genres card belongs in the row; stubbing the rest would be fiction.
 class _FiltersRepo implements MetadataRepository {
-  _FiltersRepo({this.supports = true});
-  final bool supports;
   @override
-  bool get supportsFilters => supports;
+  bool get supportsFilters => true;
   @override
   noSuchMethod(Invocation i) => super.noSuchMethod(i);
   // Added with the on-demand resolver: SourceMatcher now asks whether a JS
   // provider is loaded before searching it. These fakes are already "loaded".
   Future<bool> ensureSourceLoaded(String sourceId) async => true;
+}
 
+class _PopulatedSourceRepo extends _FakeSourceRepository {
+  _PopulatedSourceRepo(this._items);
+  final List<MediaItem> _items;
+
+  @override
+  Future<List<HomeSection>> home({
+    String category = 'sub',
+    String? sourceId,
+  }) async => [
+    HomeSection(
+      title: 'Popular Novels',
+      items: _items,
+    ),
+  ];
 }

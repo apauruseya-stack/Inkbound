@@ -22,14 +22,14 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     final trackers = <Tracker>[
       sl<AniListService>(),
       sl<MalService>(),
-      sl<SimklService>(),
+      if (!kNovelOnly) sl<SimklService>(),
       sl<MangaBakaService>(),
     ];
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: settingsAppBar(context.l10n.connections),
       body: ListView(
-        padding: const EdgeInsets.only(top: 8, bottom: 24),
+        padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
           SettingsCard(
             children: [
@@ -39,7 +39,9 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                   title: t.displayName,
                   subtitle: t.isConnected
                       ? (t.viewerName ?? context.l10n.connected)
-                      : context.l10n.syncProgressAsYouWatch,
+                      : (kNovelOnly
+                            ? 'Sync reading progress'
+                            : context.l10n.syncProgressAsYouWatch),
                   onTap: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(

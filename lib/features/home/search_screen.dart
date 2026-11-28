@@ -35,6 +35,7 @@ import '../../core/zmode/metadata_repository.dart';
 import '../../core/zmode/zmode_prefs.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/ui_strings.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/media_info_sheet.dart';
 import '../../core/ui/row_skeleton.dart';
 import '../../core/ui/source_switcher.dart';
@@ -448,14 +449,16 @@ class _SearchViewState extends State<_SearchView>
           _applyMetaFilters();
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: on
-                ? AppColors.accent.withValues(alpha: 0.16)
-                : AppColors.surface,
-            borderRadius: BorderRadius.circular(13),
+                ? AppColors.auraAmber.withValues(alpha: 0.16)
+                : Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: on ? AppColors.accent : Colors.transparent,
+              color: on
+                  ? AppColors.auraAmber.withValues(alpha: 0.55)
+                  : Colors.white.withValues(alpha: 0.10),
             ),
           ),
           child: Text(
@@ -463,7 +466,7 @@ class _SearchViewState extends State<_SearchView>
             style: AppText.caption.copyWith(
               fontSize: 10.5,
               letterSpacing: 0.3,
-              color: on ? AppColors.accent : AppColors.textSecondary,
+              color: on ? AppColors.auraAmber : AppColors.textSecondary,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -646,75 +649,58 @@ class _SearchViewState extends State<_SearchView>
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      // bottom: false — the shell's floating dock overlays the content
-      // (extendBody); a full SafeArea would clip results at the dock's edge.
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _searchBar(),
-            const SizedBox(height: 12),
-            // Source line — what's being searched, one line of text, tap to
-            // open the source picker. Shown idle too, so scope is always known.
-            // Library scope queries the metadata catalogue, not a source, so
-            // this (and the picker it opens) is Sources-only.
-            if (widget.scope == SearchScope.sources) _sourceLine(),
-            // Control row — ecosystem tabs (or a result count once scoped to a
-            // single source) on the left, sort + filter actions on the right.
-            _controlRow(modeSources),
-            // What the catalogue is currently narrowed to, spelled out.
-            // Arriving here from a genre or tag chip, the results are already
-            // filtered before you have typed anything — without this the
-            // screen just looks like a browse that picked those titles.
-            if (widget.scope == SearchScope.library) _activeFilterChips(),
-            // Per-source result pills — direct jump to one source's results.
-            // Only meaningful once the scope is Sources.
-            if (widget.scope == SearchScope.sources) _sourcePillsRow(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(
-                height: 1,
-                thickness: 1,
-                color: AppColors.hairline,
+      body: AuraAmbientCanvas(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _searchBar(),
+              const SizedBox(height: 12),
+              if (widget.scope == SearchScope.sources) _sourceLine(),
+              _controlRow(modeSources),
+              if (widget.scope == SearchScope.library) _activeFilterChips(),
+              if (widget.scope == SearchScope.sources) _sourcePillsRow(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: Colors.white.withValues(alpha: 0.06),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Expanded(
-              child: BlocBuilder<SearchBloc, SearchState>(
-                builder: (context, state) {
-                  // While typing (before a search runs), show the live
-                  // suggestion list instead of the idle/results body.
-                  if (state.status != SearchStatus.success &&
-                      state.suggestions.isNotEmpty) {
-                    return _suggestionList(state.suggestions);
-                  }
-                  switch (state.status) {
-                    case SearchStatus.idle:
-                      // A filters-only browse never leaves `idle` — the query
-                      // box is empty, so the bloc does not consider it a
-                      // search. Its own flag is what says results are coming.
-                      if (state.filteredBrowseLoading) {
+              const SizedBox(height: 6),
+              Expanded(
+                child: BlocBuilder<SearchBloc, SearchState>(
+                  builder: (context, state) {
+                    if (state.status != SearchStatus.success &&
+                        state.suggestions.isNotEmpty) {
+                      return _suggestionList(state.suggestions);
+                    }
+                    switch (state.status) {
+                      case SearchStatus.idle:
+                        if (state.filteredBrowseLoading) {
+                          return const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: SkeletonGrid(),
+                          );
+                        }
+                        return _idleView(state);
+                      case SearchStatus.loading:
                         return const Padding(
                           padding: EdgeInsets.all(20),
                           child: SkeletonGrid(),
                         );
-                      }
-                      return _idleView(state);
-                    case SearchStatus.loading:
-                      return const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: SkeletonGrid(),
-                      );
-                    case SearchStatus.error:
-                      return _errorView(state);
-                    case SearchStatus.success:
-                      return _resultsBody(state, cellW, modeSources);
-                  }
-                },
+                      case SearchStatus.error:
+                        return _errorView(state);
+                      case SearchStatus.success:
+                        return _resultsBody(state, cellW, modeSources);
+                    }
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -722,13 +708,10 @@ class _SearchViewState extends State<_SearchView>
 
   // ── Search bar ────────────────────────────────────────────────────────────
   Widget _searchBar() {
-    // The redesign is the METADATA search's own. Sources search keeps the bar
-    // it had — it carries ecosystem tabs, source scope and per-source filters,
-    // and restyling around those is a separate question.
     final meta = widget.scope == SearchScope.library;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        widget.showBack ? (meta ? 8 : 4) : 16,
+        widget.showBack ? 12 : 16,
         12,
         16,
         0,
@@ -736,32 +719,25 @@ class _SearchViewState extends State<_SearchView>
       child: Row(
         children: [
           if (widget.showBack)
-            IconButton(
-              // A plain back arrow, not the thin chevron — it reads as
-              // navigation next to a rounded field rather than as chrome.
-              icon: Icon(
-                meta ? Icons.arrow_back_rounded : Icons.arrow_back_ios_new,
-                color: Colors.white,
-                size: meta ? 24 : 20,
-              ),
-              onPressed: () => Navigator.pop(context),
+            AuraActionPill(
+              icon: Icons.arrow_back_ios_new_rounded,
               tooltip: context.l10n.back,
+              onTap: () => Navigator.pop(context),
+              margin: const EdgeInsets.only(right: 10),
             ),
           Expanded(
-            child: DecoratedBox(
+            child: Container(
+              height: 46,
               decoration: BoxDecoration(
-                color: AppColors.surface2,
-                // Fully rounded: the field is the one thing on this row that
-                // invites typing, and a pill says so more plainly than a
-                // slightly-rounded box shared with every other control.
-                borderRadius: BorderRadius.circular(meta ? 26 : 12),
+                color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.10),
+                ),
               ),
               child: Row(
                 children: [
-                  SizedBox(width: meta ? 14 : 8),
-                  // Kept as a tap target — it runs the search the same as
-                  // Enter. Without the IconButton's chrome it sits in the
-                  // field rather than looking bolted to it.
+                  const SizedBox(width: 12),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
@@ -770,28 +746,22 @@ class _SearchViewState extends State<_SearchView>
                         SearchRunRequested(_controller.text),
                       );
                     },
-                    child: Padding(
-                      padding: EdgeInsets.all(meta ? 0 : 8),
-                      child: const Icon(
-                        Icons.search_rounded,
-                        size: 20,
-                        color: AppColors.textTertiary,
-                      ),
+                    child: const Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: AppColors.textTertiary,
                     ),
                   ),
-                  SizedBox(width: meta ? 10 : 4),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: TextField(
                       controller: _controller,
                       focusNode: _focusNode,
                       autofocus: widget.showBack,
                       textInputAction: TextInputAction.search,
-                      // Typing only updates suggestions — it never starts the
-                      // heavy multi-source search.
                       onChanged: (text) => context.read<SearchBloc>().add(
                         SearchQueryChanged(text),
                       ),
-                      // Enter / keyboard "search" runs the full search.
                       onSubmitted: (text) {
                         FocusScope.of(context).unfocus();
                         context.read<SearchBloc>().add(
@@ -801,21 +771,20 @@ class _SearchViewState extends State<_SearchView>
                       style: AppText.body.copyWith(
                         color: AppColors.textPrimary,
                       ),
-                      cursorColor: AppColors.accent,
+                      cursorColor: AppColors.auraAmber,
                       decoration: InputDecoration(
                         hintText: _searchHint(),
-                        hintStyle: AppText.body,
+                        hintStyle: AppText.body.copyWith(
+                          color: AppColors.textTertiary,
+                        ),
                         border: InputBorder.none,
                         isDense: true,
-                        // A little shorter than the Sources bar: the pill
-                        // reads taller than a rounded box at the same height.
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: meta ? 11 : 14,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
                         ),
                       ),
                     ),
                   ),
-                  // Clear button (only when there's text).
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _controller,
                     builder: (context, value, _) => value.text.isEmpty
@@ -824,7 +793,7 @@ class _SearchViewState extends State<_SearchView>
                             icon: const Icon(
                               Icons.close_rounded,
                               size: 18,
-                              color: AppColors.textTertiary,
+                              color: AppColors.textSecondary,
                             ),
                             tooltip: context.l10n.clear,
                             onPressed: _clear,
@@ -835,22 +804,24 @@ class _SearchViewState extends State<_SearchView>
                             ),
                           ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                 ],
               ),
             ),
           ),
-          // Filters, beside the field rather than buried in the row below —
-          // it is the only other thing you reach for while searching. Metadata
-          // scope only; Sources keeps its filters in the control row.
           if (meta) ...[
             const SizedBox(width: 10),
-            DecoratedBox(
+            Container(
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: AppColors.surface2,
+                color: Colors.white.withValues(alpha: 0.07),
                 shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.12),
+                ),
               ),
-              child: _filterAction(),
+              child: Center(child: _filterAction()),
             ),
           ],
         ],

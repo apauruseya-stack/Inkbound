@@ -15,6 +15,7 @@ import '../../core/repository/source_actions.dart' as source_actions;
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/ui/app_dialog.dart';
+import '../../core/ui/aura_chrome.dart';
 import 'source_health_screen.dart';
 import '../../core/ui/states.dart';
 import 'sources_search_field.dart';
@@ -327,25 +328,39 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
       child: Scaffold(
         backgroundColor: AppColors.bg,
         appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          leadingWidth: 58,
+          leading: Center(
+            child: AuraActionPill(
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              margin: const EdgeInsets.only(left: 10),
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ),
           title: Text(context.l10n.lnreader, style: AppText.barTitle),
           actions: [
-            // Only worth showing when the catalog actually spans more than one
-            // language (otherwise there's nothing to filter).
             if (_state == _LoadState.loaded && _availableLangs.length > 1)
-              IconButton(
-                tooltip: context.l10n.languages,
-                icon: const Icon(Icons.language_rounded),
-                onPressed: _openLanguageSheet,
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: AuraActionPill(
+                  tooltip: context.l10n.languages,
+                  icon: Icons.language_rounded,
+                  onTap: _openLanguageSheet,
+                ),
               ),
           ],
           bottom: TabBar(
-            indicatorColor: AppColors.accent,
+            indicatorColor: AppColors.auraAmber,
             indicatorSize: TabBarIndicatorSize.label,
-            labelColor: AppColors.textPrimary,
+            labelColor: AppColors.auraAmber,
             unselectedLabelColor: AppColors.textSecondary,
             labelStyle: AppText.headline,
             unselectedLabelStyle: AppText.headline,
-            dividerHeight: 0,
+            dividerColor: Colors.white.withValues(alpha: 0.06),
+            dividerHeight: 0.8,
             tabs: [
               Tab(text: context.l10n.installed),
               Tab(text: context.l10n.repositories),
@@ -353,31 +368,39 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
           ),
         ),
         floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: AppColors.accent,
-          foregroundColor: Colors.white,
+          backgroundColor: AppColors.auraAmber,
+          foregroundColor: Colors.black,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           onPressed: _showAddRepoDialog,
           icon: const Icon(Icons.add),
           label: Text(
             context.l10n.addRepository,
-            style: AppText.button.copyWith(color: Colors.white),
+            style: AppText.button.copyWith(
+              color: Colors.black,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: SourcesSearchField(
-                controller: _searchCtrl,
-                onChanged: (q) => setState(() => _query = q),
-                hint: context.l10n.searchNovelSources,
+        body: AuraAmbientCanvas(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: SourcesSearchField(
+                  controller: _searchCtrl,
+                  onChanged: (q) => setState(() => _query = q),
+                  hint: context.l10n.searchNovelSources,
+                ),
               ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [_installedTab(), _repositoriesTab()],
+              Expanded(
+                child: TabBarView(
+                  children: [_installedTab(), _repositoriesTab()],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -488,18 +511,20 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
     final body = Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.hairline),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: child,
     );
     if (onTap == null) return body;
     return Material(
       color: Colors.transparent,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: body,
       ),
     );
@@ -800,8 +825,9 @@ class _LnReaderRepoSectionState extends State<_LnReaderRepoSection> {
       margin: const EdgeInsets.only(bottom: 16),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -972,8 +998,9 @@ class _LnReaderCatalogCard extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: rows,
     );
@@ -1177,15 +1204,22 @@ class _LnReaderSourceRowState extends State<_LnReaderSourceRow> {
             FilledButton(
               onPressed: _install,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
+                backgroundColor: AppColors.auraAmber,
+                foregroundColor: Colors.black,
                 elevation: 0,
                 minimumSize: const Size(96, 36),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: Text(context.l10n.install),
+              child: Text(
+                context.l10n.install,
+                style: AppText.button.copyWith(
+                  color: Colors.black,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ),
         ],
       ),

@@ -80,6 +80,14 @@ class SourceOrderPrefs {
   /// the whole budget and titles start failing that a fourth would have found.
   static const int minCap = 3;
 
+  /// Upper bound on how many sources Auto Resolve will sweep.
+  ///
+  /// Streaming stays bounded at [kAutoResolveCap] (10); novel users often curate
+  /// larger multi-selected sets across 100+ LNReader sources, so novel allows
+  /// up to 50.
+  static int maxCapFor(ZKind kind) =>
+      kind == ZKind.novel ? 50 : kAutoResolveCap;
+
   /// How many sources the sweep may walk. Defaults to [kAutoResolveCap].
   ///
   /// Stored as a one-element list because this box is a `Box<List>` — the same
@@ -87,14 +95,15 @@ class SourceOrderPrefs {
   /// than two. Clamped on read as well as write: a value left by an older or
   /// newer build must not be able to switch the cap off or shrink it to one.
   int cap(ZKind kind) {
+    final maxCap = maxCapFor(kind);
     final raw = _box.get(_capKey(kind));
     final first = (raw == null || raw.isEmpty) ? null : raw.first;
     final n = first is int ? first : int.tryParse('$first');
-    return (n ?? kAutoResolveCap).clamp(minCap, kAutoResolveCap);
+    return (n ?? kAutoResolveCap).clamp(minCap, maxCap);
   }
 
   Future<void> setCap(ZKind kind, int n) =>
-      _box.put(_capKey(kind), [n.clamp(minCap, kAutoResolveCap)]);
+      _box.put(_capKey(kind), [n.clamp(minCap, maxCapFor(kind))]);
 
   static String _offKey(ZKind kind) => '${bucketOf(kind)}:off';
 

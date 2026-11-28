@@ -187,30 +187,24 @@ class _RootShellState extends State<RootShell>
     );
   }
 
-  /// One page per visible tab, in the same order the dock draws them, so the
-  /// [IndexedStack] index is just the tab's position in that list.
-  ///
-  /// [buildShellPages] stays the shared Home/Search/My List/Settings set that
-  /// the TV rail also builds from — untouched, so TV is unaffected. Search is
-  /// no longer a phone dock tab (it's a Home header icon now), so this never
-  /// places `shared[1]` — it's still built, just unused here, the same way
-  /// Settings only ever takes `shared.last`.
-  List<Widget> _pagesFor(List<DockTab> tabs) {
-    final shared = buildShellPages(null);
-    return [
-      for (final t in tabs)
-        switch (t) {
-          DockTab.home => shared[0],
-          DockTab.myList => shared[2],
-          DockTab.profile => shared.last, // Settings, shown as "Profile"
-          // Both normally get pushed with a back button; as tabs they own the
-          // whole screen, so their own back affordance is suppressed.
-          DockTab.downloads => const DownloadsScreen(showBack: false),
-          DockTab.history => const HistoryScreen(showBack: false),
-          DockTab.sources => const BrowseSourcesScreen(),
-        },
-    ];
-  }
+  /// Tabs that have been opened at least once — unvisited tabs stay
+  /// unmounted as `SizedBox.shrink()` instead of building all 5 heavy screens
+  /// simultaneously at cold start.
+  late final Set<DockTab> _visitedTabs = {_tab};
+
+  Widget _buildTabPage(DockTab t) => switch (t) {
+    DockTab.home => const HomeScreen(),
+    DockTab.myList => const MyListScreen(),
+    DockTab.profile => const SettingsScreen(), // Settings, shown as "Profile"
+    DockTab.downloads => const DownloadsScreen(showBack: false),
+    DockTab.history => const HistoryScreen(showBack: false),
+    DockTab.sources => const BrowseSourcesScreen(),
+  };
+
+  List<Widget> _pagesFor(List<DockTab> tabs) => [
+    for (final t in tabs)
+      _visitedTabs.contains(t) ? _buildTabPage(t) : const SizedBox.shrink(),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -243,16 +237,17 @@ class _RootShellState extends State<RootShell>
             child: Builder(
               builder: (context) {
                 final visible = _visibleTabs();
+                _visitedTabs.add(_tab);
                 final active = visible.indexOf(_tab);
                 return AnimatedBuilder(
                   animation: _switch,
                   builder: (context, child) {
                     final v = _switch.value;
-                    // Incoming tab fades in from 0.4 and slides up 20px. Never blanks.
+                    // Incoming tab fades in from 0.4 and slides up 16px. Never blanks.
                     return Opacity(
-                      opacity: 0.4 + 0.6 * v,
+                      opacity: (0.4 + 0.6 * v).clamp(0.0, 1.0),
                       child: Transform.translate(
-                        offset: Offset(0, (1 - v) * 20),
+                        offset: Offset(0, (1 - v) * 16),
                         child: child,
                       ),
                     );
@@ -570,10 +565,16 @@ class _FloatingDock extends StatelessWidget {
             child: Container(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: pillPad),
               decoration: BoxDecoration(
-                // Translucent acrylic glass surface
-                color: AppColors.surface.withValues(alpha: 0.65),
+                // Translucent Aura Liquid Glass obsidian surface
+                color: Color.lerp(
+                  AppColors.bg,
+                  AppColors.surface,
+                  0.78,
+                )!.withValues(alpha: 0.78),
                 borderRadius: BorderRadius.circular(26),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                ),
               ),
               child: Row(
                 children: [

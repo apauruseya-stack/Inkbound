@@ -31,4 +31,19 @@ abstract final class PinnedSources {
         : await openBoxSafely(boxName);
     await box.put(_key, list);
   }
+
+  /// Replaces the pinned list atomically in the given order.
+  static Future<void> setAll(List<String> ids) async {
+    final clean = <String>[];
+    for (final id in ids) {
+      if (id.isNotEmpty && !clean.contains(id)) {
+        clean.add(id);
+      }
+    }
+    notifier.value = clean;
+    final box = Hive.isBoxOpen(boxName)
+        ? Hive.box(boxName)
+        : await openBoxSafely(boxName);
+    await box.put(_key, clean);
+  }
 }

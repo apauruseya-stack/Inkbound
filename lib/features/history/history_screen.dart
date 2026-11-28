@@ -18,6 +18,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../l10n/l10n.dart';
 import '../../core/ui/app_dialog.dart';
+import '../../core/ui/aura_chrome.dart';
 import '../../core/ui/list_status_sheet.dart';
 import '../../core/ui/media_info_sheet.dart';
 import '../detail/detail_screen.dart';
@@ -352,111 +353,114 @@ class _HistoryScreenState extends State<HistoryScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        automaticallyImplyLeading: widget.showBack,
-        backgroundColor: AppColors.bg,
-        surfaceTintColor: Colors.transparent,
-        title: Text(context.l10n.history),
-        actions: [
-          if (_activeNotEmpty)
-            IconButton(
-              tooltip: context.l10n.clearAll,
-              icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: _clearActiveTab,
+      body: AuraAmbientCanvas(
+        child: Column(
+          children: [
+            AuraPageHeader(
+              eyebrow: 'READING TIMELINE',
+              title: '${context.l10n.history}.',
+              showBack: widget.showBack,
+              actions: [
+                if (_activeNotEmpty)
+                  AuraActionPill(
+                    icon: Icons.delete_sweep_outlined,
+                    tooltip: context.l10n.clearAll,
+                    onTap: _clearActiveTab,
+                  ),
+              ],
+              bottom: _tabCount > 1
+                  ? TabBar(
+                      controller: _tab,
+                      dividerColor: Colors.transparent,
+                      dividerHeight: 0,
+                      indicatorSize: TabBarIndicatorSize.label,
+                      indicator: const UnderlineTabIndicator(
+                        borderRadius: BorderRadius.all(Radius.circular(2)),
+                        borderSide: BorderSide(
+                          width: 2.5,
+                          color: AppColors.auraAmber,
+                        ),
+                        insets: EdgeInsets.symmetric(horizontal: -6),
+                      ),
+                      labelColor: AppColors.auraAmber,
+                      unselectedLabelColor: AppColors.textSecondary,
+                      labelStyle: TextStyle(
+                        fontFamily: AppText.fontFamily,
+                        fontFamilyFallback: AppText.fontFamilyFallback,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      unselectedLabelStyle: TextStyle(
+                        fontFamily: AppText.fontFamily,
+                        fontFamilyFallback: AppText.fontFamilyFallback,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      overlayColor: WidgetStateProperty.all(Colors.transparent),
+                      tabs: [
+                        if (!kNovelOnly) Tab(text: context.l10n.modeStreaming),
+                        if (!kNovelOnly) Tab(text: context.l10n.modeManga),
+                        Tab(text: context.l10n.modeNovel),
+                      ],
+                    )
+                  : null,
             ),
-        ],
-        bottom: _tabCount > 1
-            ? TabBar(
+            Expanded(
+              child: TabBarView(
                 controller: _tab,
-                // Drop the default full-width hairline under the bar — that's
-                // the "divider" that read badly; the sliding underline is the
-                // indicator.
-                dividerColor: Colors.transparent,
-                dividerHeight: 0,
-                // Rounded accent underline hugging the label. The TabController
-                // animates it between tabs and crossfades the label colour, so a
-                // tap or a swipe glides the underline across.
-                indicatorSize: TabBarIndicatorSize.label,
-                indicator: UnderlineTabIndicator(
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                  borderSide: BorderSide(width: 3, color: AppColors.accent),
-                  insets: const EdgeInsets.symmetric(horizontal: -6),
-                ),
-                labelColor: AppColors.accent,
-                unselectedLabelColor: AppColors.textSecondary,
-                labelStyle: TextStyle(
-                  fontFamily: AppText.fontFamily,
-                  fontFamilyFallback: AppText.fontFamilyFallback,
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                ),
-                unselectedLabelStyle: TextStyle(
-                  fontFamily: AppText.fontFamily,
-                  fontFamilyFallback: AppText.fontFamilyFallback,
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                ),
-                overlayColor: WidgetStateProperty.all(Colors.transparent),
-                tabs: [
-                  // Novel-only build: the only tab. See [_tabCount].
-                  if (!kNovelOnly) Tab(text: context.l10n.modeStreaming),
-                  if (!kNovelOnly) Tab(text: context.l10n.modeManga),
-                  Tab(text: context.l10n.modeNovel),
+                children: [
+                  if (!kNovelOnly)
+                    _list<HistoryEntry>(
+                      entries: _anime,
+                      tsMs: (e) => e.updatedAt,
+                      row: (e) => _HistoryRow(
+                        entry: e,
+                        onTap: () => _resume(e),
+                        onLongPress: () => _showInfo(e),
+                        onRemove: () => _remove(e),
+                      ),
+                      empty: _EmptyState(
+                        icon: Icons.history_rounded,
+                        title: context.l10n.nothingWatchedYet,
+                        subtitle: context.l10n.showsYouWatchWillAppearHere,
+                      ),
+                    ),
+                  if (!kNovelOnly)
+                    _list<ReadEntry>(
+                      entries: _manga,
+                      tsMs: (e) => e.updatedMs,
+                      row: (e) => _ReadRow(
+                        entry: e,
+                        onTap: () => _resumeRead(e),
+                        onLongPress: () => _showReadInfo(e),
+                        onRemove: () => _removeRead(e),
+                      ),
+                      empty: _EmptyState(
+                        icon: Icons.auto_stories_outlined,
+                        title: context.l10n.nothingReadYet,
+                        subtitle: context.l10n.mangaYouReadWillAppearHere,
+                      ),
+                    ),
+                  _list<ReadEntry>(
+                    entries: _novel,
+                    tsMs: (e) => e.updatedMs,
+                    row: (e) => _ReadRow(
+                      entry: e,
+                      onTap: () => _resumeRead(e),
+                      onLongPress: () => _showReadInfo(e),
+                      onRemove: () => _removeRead(e),
+                    ),
+                    empty: _EmptyState(
+                      icon: Icons.menu_book_outlined,
+                      title: context.l10n.nothingReadYet,
+                      subtitle: context.l10n.novelsYouReadWillAppearHere,
+                    ),
+                  ),
                 ],
-              )
-            : null,
-      ),
-      body: TabBarView(
-        controller: _tab,
-        children: [
-          if (!kNovelOnly)
-            _list<HistoryEntry>(
-              entries: _anime,
-              tsMs: (e) => e.updatedAt,
-              row: (e) => _HistoryRow(
-                entry: e,
-                onTap: () => _resume(e),
-                onLongPress: () => _showInfo(e),
-                onRemove: () => _remove(e),
-              ),
-              empty: _EmptyState(
-                icon: Icons.history_rounded,
-                title: context.l10n.nothingWatchedYet,
-                subtitle: context.l10n.showsYouWatchWillAppearHere,
               ),
             ),
-          if (!kNovelOnly)
-            _list<ReadEntry>(
-              entries: _manga,
-              tsMs: (e) => e.updatedMs,
-              row: (e) => _ReadRow(
-                entry: e,
-                onTap: () => _resumeRead(e),
-                onLongPress: () => _showReadInfo(e),
-                onRemove: () => _removeRead(e),
-              ),
-              empty: _EmptyState(
-                icon: Icons.auto_stories_outlined,
-                title: context.l10n.nothingReadYet,
-                subtitle: context.l10n.mangaYouReadWillAppearHere,
-              ),
-            ),
-          _list<ReadEntry>(
-            entries: _novel,
-            tsMs: (e) => e.updatedMs,
-            row: (e) => _ReadRow(
-              entry: e,
-              onTap: () => _resumeRead(e),
-              onLongPress: () => _showReadInfo(e),
-              onRemove: () => _removeRead(e),
-            ),
-            empty: _EmptyState(
-              icon: Icons.menu_book_outlined,
-              title: context.l10n.nothingReadYet,
-              subtitle: context.l10n.novelsYouReadWillAppearHere,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -475,7 +479,7 @@ class _HistoryScreenState extends State<HistoryScreen>
     return ListView.builder(
       padding: EdgeInsets.only(
         top: 4,
-        bottom: MediaQuery.paddingOf(context).bottom,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
       ),
       itemCount: groups.length,
       itemBuilder: (_, gi) {
@@ -484,17 +488,30 @@ class _HistoryScreenState extends State<HistoryScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              child: Text(
-                g.label,
-                style: TextStyle(
-                  fontFamily: AppText.fontFamily,
-          fontFamilyFallback: AppText.fontFamilyFallback,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
-                  color: AppColors.accent,
-                ),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 9),
+              child: Row(
+                children: [
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: const BoxDecoration(
+                      color: AppColors.auraAmber,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Text(
+                    g.label.toUpperCase(),
+                    style: TextStyle(
+                      fontFamily: AppText.fontFamily,
+                      fontFamilyFallback: AppText.fontFamilyFallback,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.0,
+                      color: AppColors.auraAmber,
+                    ),
+                  ),
+                ],
               ),
             ),
             for (final e in g.entries) row(e),
@@ -650,52 +667,94 @@ class _RowShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      splashColor: AppColors.accent.withValues(alpha: 0.08),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        child: Row(
-          children: [
-            _Cover(url: cover, headers: headers, progress: progress),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.headline.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
+    final pct = (progress * 100).round();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 9),
+      child: Material(
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.82),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          splashColor: AppColors.auraAmber.withValues(alpha: 0.08),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+            child: Row(
+              children: [
+                _Cover(url: cover, headers: headers, progress: progress),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.headline.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.15,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.caption.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          if (pct > 0)
+                            Container(
+                              margin: const EdgeInsets.only(left: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.auraSage.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '$pct%',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.auraSage,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                ),
+                IconButton(
+                  tooltip: context.l10n.remove,
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: AppColors.textTertiary,
+                    size: 19,
                   ),
-                ],
-              ),
+                  onPressed: onRemove,
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: context.l10n.remove,
-              icon: const Icon(
-                Icons.close_rounded,
-                color: AppColors.textTertiary,
-                size: 20,
-              ),
-              onPressed: onRemove,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -703,7 +762,6 @@ class _RowShell extends StatelessWidget {
 }
 
 /// 48×72 rounded cover thumbnail with a thin progress bar pinned to its base.
-/// Mirrors [ContinueCard]'s Aniyomi/CachedNetworkImage branching.
 class _Cover extends StatelessWidget {
   const _Cover({
     required this.url,
@@ -718,60 +776,57 @@ class _Cover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = progress.clamp(0.0, 1.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: SizedBox(
-        width: 48,
-        height: 72,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (url == null || url!.isEmpty)
-              ColoredBox(color: AppColors.surface2)
-            else if (headers?['x-ani-src'] != null)
-              Image(
-                // Resize to the 48×72 thumb's pixel width (matches the
-                // non-Aniyomi memCacheWidth) so it isn't cached full-res.
-                image: ResizeImage(
-                  AniyomiImage(int.parse(headers!['x-ani-src']!), url!),
-                  width: 144,
-                ),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    ColoredBox(color: AppColors.surface2),
-              )
-            else
-              CachedNetworkImage(
-                imageUrl: url!,
-                httpHeaders: headers,
-                memCacheWidth: 144,
-                fit: BoxFit.cover,
-                placeholder: (_, _) =>
-                    ColoredBox(color: AppColors.surface2),
-                errorWidget: (_, _, _) =>
-                    ColoredBox(color: AppColors.surface2),
+    return Container(
+      width: 48,
+      height: 70,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (url == null || url!.isEmpty)
+            ColoredBox(color: AppColors.surface2)
+          else if (headers?['x-ani-src'] != null)
+            Image(
+              image: ResizeImage(
+                AniyomiImage(int.parse(headers!['x-ani-src']!), url!),
+                width: 144,
               ),
-            if (p > 0)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 3,
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: (p * 1000).round(),
-                      child: ColoredBox(color: AppColors.accent),
-                    ),
-                    Expanded(
-                      flex: ((1.0 - p) * 1000).round(),
-                      child: const ColoredBox(color: AppColors.hairline),
-                    ),
-                  ],
-                ),
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => ColoredBox(color: AppColors.surface2),
+            )
+          else
+            CachedNetworkImage(
+              imageUrl: url!,
+              httpHeaders: headers,
+              memCacheWidth: 144,
+              fit: BoxFit.cover,
+              placeholder: (_, _) => ColoredBox(color: AppColors.surface2),
+              errorWidget: (_, _, _) => ColoredBox(color: AppColors.surface2),
+            ),
+          if (p > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 3,
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: (p * 1000).round(),
+                    child: const ColoredBox(color: AppColors.auraSage),
+                  ),
+                  Expanded(
+                    flex: ((1.0 - p) * 1000).round(),
+                    child: const ColoredBox(color: AppColors.hairline),
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -796,13 +851,22 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 56,
-              color: AppColors.textTertiary.withValues(alpha: 0.6),
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Icon(
+                icon,
+                size: 32,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 16),
-            Text(title, style: AppText.headline.copyWith(fontSize: 16)),
+            Text(title, style: AppText.headline.copyWith(fontSize: 16.5)),
             const SizedBox(height: 6),
             Text(
               subtitle,

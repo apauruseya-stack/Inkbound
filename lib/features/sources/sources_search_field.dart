@@ -42,17 +42,22 @@ class SourcesSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
+    final fillColor = isTv
+        ? AppColors.surface
+        : Color.lerp(AppColors.bg, AppColors.surface, 0.85)!;
     final decoration = InputDecoration(
       hintText: hint,
-      hintStyle: AppText.body.copyWith(color: AppColors.textSecondary),
-      prefixIcon:
-          const Icon(Icons.search, color: AppColors.textSecondary, size: 20),
+      hintStyle: AppText.body.copyWith(
+        color: isTv ? AppColors.textSecondary : AppColors.textTertiary,
+      ),
+      prefixIcon: Icon(
+        Icons.search,
+        color: isTv ? AppColors.textSecondary : AppColors.textTertiary,
+        size: 20,
+      ),
       suffixIcon: controller.text.isEmpty
           ? null
           : Focus(
-              // Clear is tap/OK-reachable via the field itself on phone;
-              // on TV keep it out of D-pad traversal so arrows stay on the
-              // search field ↔ tabs ↔ list path.
               canRequestFocus: false,
               skipTraversal: true,
               descendantsAreFocusable: !isTv,
@@ -71,15 +76,28 @@ class SourcesSearchField extends StatelessWidget {
             ),
       isDense: true,
       filled: true,
-      fillColor: AppColors.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      fillColor: fillColor,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(isTv ? 12 : 15),
+        borderSide: isTv
+            ? BorderSide.none
+            : BorderSide(color: Colors.white.withValues(alpha: 0.09)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(isTv ? 12 : 15),
+        borderSide: isTv
+            ? BorderSide.none
+            : BorderSide(color: Colors.white.withValues(alpha: 0.09)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: AppColors.accent, width: 1.5),
+        borderRadius: BorderRadius.circular(isTv ? 12 : 15),
+        borderSide: BorderSide(
+          color: isTv
+              ? AppColors.accent
+              : AppColors.auraAmber.withValues(alpha: 0.55),
+          width: isTv ? 1.5 : 1,
+        ),
       ),
     );
 
@@ -96,8 +114,8 @@ class SourcesSearchField extends StatelessWidget {
     return TextField(
       controller: controller,
       onChanged: onChanged,
-      style: AppText.body,
-      cursorColor: AppColors.accent,
+      style: AppText.body.copyWith(color: AppColors.textPrimary),
+      cursorColor: AppColors.auraAmber,
       decoration: decoration,
     );
   }

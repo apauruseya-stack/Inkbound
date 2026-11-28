@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:hive/hive.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -18,8 +19,11 @@ import '../../core/ui/streaming_prefs.dart';
 import '../../core/zmode/metadata_provider_prefs.dart';
 import '../../core/cache/media_cache.dart';
 import '../../core/logging/app_logger.dart';
-  import '../../core/logging/log_report_service.dart';
-  import '../../core/lnreader/lnreader_diagnostics.dart';
+import '../../core/logging/log_report_service.dart';
+import '../../core/lnreader/lnreader_diagnostics.dart';
+import '../../core/lnreader/lnreader_manager.dart';
+import '../../core/playback/pinned_sources.dart';
+import '../../core/reading/read_history.dart';
 import '../../core/tracker/mal_service.dart';
 import '../../core/tracker/mangabaka_service.dart';
 import '../../core/tracker/simkl_service.dart';
@@ -40,6 +44,8 @@ import '../../core/provider/cs_dns.dart';
 import '../../core/provider/provider_manager.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
+import '../prototype/aura_shell_screen.dart';
+import '../sources/lnreader_sources_screen.dart';
 import 'app_face_screen.dart';
 import 'appearance_screen.dart';
 import 'home_rows_screen.dart';
@@ -661,27 +667,286 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  /// Profile header — a single identity card at the top of Settings. The app is
-  /// local-only, so there is no account to sign in to and nothing to sign out
-  /// of: this just says who the app is and that the library lives here. Real
-  /// backup lives in the Backup card further down, not behind a profile.
+  /// Profile header — a single identity card at the top of Settings. On TV it
+  /// stays compact; on phone it expands into a Midnight Ink studio telemetry
+  /// card showing live installed sources, pinned sources, and novels read.
   Widget _accountCard(BuildContext context) {
-    final row = _accountRow(
-      avatar: CircleAvatar(
-        radius: 24,
-        backgroundColor: AppColors.accentSoft,
-        child: Icon(
-          Icons.auto_stories_outlined,
-          color: AppColors.accent,
-          size: 24,
+    if (_isTv) {
+      final row = _accountRow(
+        avatar: CircleAvatar(
+          radius: 24,
+          backgroundColor: AppColors.accentSoft,
+          child: Icon(
+            Icons.auto_stories_outlined,
+            color: AppColors.accent,
+            size: 24,
+          ),
+        ),
+        title: kAppName,
+        subtitle: context.l10n.onThisDevice,
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: SettingsCard(children: [row]),
+      );
+    }
+
+    final installed = sl.isRegistered<LnReaderManager>()
+        ? sl<LnReaderManager>().installedSources.length
+        : 0;
+    final pinned = PinnedSources.notifier.value.length;
+    final novelsRead =
+        Hive.isBoxOpen(ReadHistory.boxName) && sl.isRegistered<ReadHistory>()
+            ? sl<ReadHistory>().all().length
+            : 0;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.accent.withValues(alpha: 0.14),
+            Color.lerp(AppColors.bg, AppColors.surface, 0.86)!,
+            const Color(0xFF141827),
+          ],
+          stops: const [0.0, 0.48, 1.0],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.10),
+          width: 1,
         ),
       ),
-      title: kAppName,
-      subtitle: context.l10n.onThisDevice,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: AppColors.accentSoft,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.accent.withValues(alpha: 0.28),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Image.asset(
+                  'assets/icon/logo_mark.png',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Icon(
+                    Icons.auto_stories_rounded,
+                    color: AppColors.accent,
+                    size: 24,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kAppName,
+                      style: AppText.headline.copyWith(
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      context.l10n.onThisDevice,
+                      style: AppText.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.09),
+                  ),
+                ),
+                child: Text(
+                  'v$kAppVersion',
+                  style: AppText.caption.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.26),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.06),
+              ),
+            ),
+            child: Row(
+              children: [
+                _statCell('$installed', 'Installed'),
+                _statDivider(),
+                _statCell('$pinned', 'Pinned'),
+                _statDivider(),
+                _statCell('$novelsRead', 'Novels read'),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
+  }
+
+  Widget _statCell(String value, String label) => Expanded(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: AppText.headline.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: AppText.caption.copyWith(
+            fontSize: 11.5,
+            color: AppColors.textSecondary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    ),
+  );
+
+  Widget _statDivider() => Container(
+    width: 1,
+    height: 24,
+    color: Colors.white.withValues(alpha: 0.08),
+  );
+
+  /// Four one-tap studio shortcuts on the phone Settings hub for the most
+  /// frequent adjustments (labels deliberately distinct from category titles).
+  Widget _quickActionsStrip(BuildContext context) {
+    Widget chip({
+      required IconData icon,
+      required String label,
+      required Color tint,
+      required VoidCallback onTap,
+    }) => Expanded(
+      child: Material(
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.78),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 17, color: tint),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: AppText.caption.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SettingsCard(children: [row]),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Row(
+        children: [
+          chip(
+            icon: Icons.hub_outlined,
+            label: 'Novel Repos',
+            tint: const Color(0xFFF5B041),
+            onTap: () async {
+              await _push(
+                kNovelOnly
+                    ? const LnReaderSourcesScreen()
+                    : const SourcesScreen(),
+              );
+              if (mounted) setState(() {});
+            },
+          ),
+          const SizedBox(width: 8),
+          chip(
+            icon: Icons.chrome_reader_mode_outlined,
+            label: 'Typography',
+            tint: AppColors.accent,
+            onTap: () => _push(const ReaderSettingsScreen()),
+          ),
+          const SizedBox(width: 8),
+          chip(
+            icon: Icons.palette_outlined,
+            label: 'Theme',
+            tint: const Color(0xFF7B72FF),
+            onTap: () => _push(const AppearanceScreen()),
+          ),
+          const SizedBox(width: 8),
+          chip(
+            icon: Icons.cloud_done_outlined,
+            label: 'Backup',
+            tint: const Color(0xFF3EE0A5),
+            onTap: () => _push(const BackupScreen()),
+          ),
+        ],
+      ),
     );
   }
 
@@ -762,18 +1027,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// (title, description and keyword synonyms), Samsung-style. A clear (×)
   /// button appears once there's a query.
   Widget _searchField(String query) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
     child: Container(
       decoration: BoxDecoration(
-        color: AppColors.settingsCard,
-        borderRadius: BorderRadius.circular(13),
+        color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: query.isNotEmpty
+              ? AppColors.accent.withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.08),
+          width: 1,
+        ),
       ),
       padding: const EdgeInsets.only(left: 14, right: 4),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.search_rounded,
-            color: AppColors.textTertiary,
+            color: query.isNotEmpty
+                ? AppColors.accent
+                : AppColors.textTertiary,
             size: 20,
           ),
           const SizedBox(width: 11),
@@ -864,11 +1137,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       section: SettingsSection.sources,
       icon: Icons.dns_rounded,
       title: l10n.providers,
-      subtitle: l10n.providersEnabledCount(enabledCount),
+      subtitle: kNovelOnly
+          ? '${sl.isRegistered<LnReaderManager>() ? sl<LnReaderManager>().installedSources.length : 0} installed · ${PinnedSources.notifier.value.length} pinned'
+          : l10n.providersEnabledCount(enabledCount),
       keywords:
-          'providers sources extensions plugins cloudstream aniyomi repository',
+          'providers sources extensions plugins cloudstream aniyomi repository lnreader novel',
       onTap: () async {
-        await _push(const SourcesScreen());
+        await _push(
+          kNovelOnly ? const LnReaderSourcesScreen() : const SourcesScreen(),
+        );
         if (mounted) setState(() {});
       },
     ),
@@ -876,9 +1153,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       section: SettingsSection.sources,
       icon: Icons.low_priority_rounded,
       title: 'Source Priority',
-      subtitle: 'Order Auto Resolve tries sources in',
-      keywords: 'source priority order auto resolve sweep anime movies tv',
-      onTap: () => _push(const SourcePriorityScreen()),
+      subtitle: kNovelOnly
+          ? 'Preferred order for novel search & fallback'
+          : 'Order Auto Resolve tries sources in',
+      keywords: 'source priority order auto resolve sweep anime movies tv novel',
+      onTap: () async {
+        await _push(const SourcePriorityScreen());
+        if (mounted) setState(() {});
+      },
     ),
     if (!kNovelOnly)
       _SettingsEntry(
@@ -937,7 +1219,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         section: SettingsSection.sources,
         icon: Icons.autorenew_rounded,
         title: l10n.autoUpdateExtensions,
-        subtitle: l10n.autoUpdateExtensionsSubtitle,
+        subtitle: kNovelOnly
+            ? 'Automatically update installed novel sources'
+            : l10n.autoUpdateExtensionsSubtitle,
         keywords:
             'auto update extensions sources plugins automatic upgrade cloudstream aniyomi',
         trailing: Switch.adaptive(
@@ -1093,7 +1377,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       group: 'Layout',
       icon: Icons.grid_view_rounded,
       title: l10n.searchLayout,
-      subtitle: 'How results from different sources line up',
+      subtitle: kNovelOnly
+          ? 'How novel results line up across sources'
+          : 'How results from different sources line up',
       keywords: 'search layout grid list results view interface',
       trailing: _value(sl<SearchPrefs>().layout.localizedLabel(context)),
       onTap: _pickSearchLayout,
@@ -1103,9 +1389,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       group: 'Layout',
       icon: Icons.download_rounded,
       title: l10n.batchDownloadStyle,
-      subtitle: 'How the sheet looks when you grab a batch of episodes',
+      subtitle: kNovelOnly
+          ? 'How the sheet looks when grabbing a batch of chapters'
+          : 'How the sheet looks when you grab a batch of episodes',
       keywords:
-          'batch download style sheet minimal classic wheel episodes multi',
+          'batch download style sheet minimal classic wheel episodes chapters multi',
       trailing: _value(
         sl<PlaybackPrefs>().batchDownloadStyle == 'minimal'
             ? l10n.batchDownloadMinimal
@@ -1113,36 +1401,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       onTap: _pickBatchDownloadStyle,
     ),
-    _SettingsEntry(
-      section: SettingsSection.interface,
-      group: 'Language',
-      icon: Icons.translate_rounded,
-      title: l10n.titleLanguage,
-      subtitle: l10n.titleLanguageSubtitle,
-      keywords: 'title language romaji english native japanese anilist name',
-      trailing: _value(_titleLanguageLabel(l10n)),
-      onTap: () async {
-        await _pickTitleLanguage();
-        if (mounted) setState(() {});
-      },
-    ),
-    // One row, both settings. Two rows opening the same sheet would lie about
-    // what each opens, and the sheet is the Home wordmark's too — sharing it
-    // is what keeps the two entry points from drifting apart.
-    _SettingsEntry(
-      section: SettingsSection.interface,
-      group: 'Language',
-      icon: Icons.hub_outlined,
-      title: l10n.metadata,
-      subtitle: _malNeedsLogin ? l10n.malLoginForLists : l10n.metadataSubtitle,
-      // Every keyword both rows carried, so searching any one provider still
-      // finds this.
-      keywords:
-          'anime manga novel metadata provider anilist mal myanimelist '
-          'movie tv series tmdb simkl fallback catalogue',
-      trailing: _value('${_animeProviderLabel()} · ${_videoProviderLabel()}'),
-      onTap: () => showMetadataSwitchSheet(context),
-    ),
+    if (!kNovelOnly) ...[
+      _SettingsEntry(
+        section: SettingsSection.interface,
+        group: 'Language',
+        icon: Icons.translate_rounded,
+        title: l10n.titleLanguage,
+        subtitle: l10n.titleLanguageSubtitle,
+        keywords: 'title language romaji english native japanese anilist name',
+        trailing: _value(_titleLanguageLabel(l10n)),
+        onTap: () async {
+          await _pickTitleLanguage();
+          if (mounted) setState(() {});
+        },
+      ),
+      // One row, both settings. Two rows opening the same sheet would lie about
+      // what each opens, and the sheet is the Home wordmark's too — sharing it
+      // is what keeps the two entry points from drifting apart.
+      _SettingsEntry(
+        section: SettingsSection.interface,
+        group: 'Language',
+        icon: Icons.hub_outlined,
+        title: l10n.metadata,
+        subtitle: _malNeedsLogin ? l10n.malLoginForLists : l10n.metadataSubtitle,
+        // Every keyword both rows carried, so searching any one provider still
+        // finds this.
+        keywords:
+            'anime manga novel metadata provider anilist mal myanimelist '
+            'movie tv series tmdb simkl fallback catalogue',
+        trailing: _value('${_animeProviderLabel()} · ${_videoProviderLabel()}'),
+        onTap: () => showMetadataSwitchSheet(context),
+      ),
+    ],
     _SettingsEntry(
       section: SettingsSection.interface,
       group: 'Language',
@@ -1181,7 +1471,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? (_dnsChoice == CsDns.off
                   ? l10n.dnsOffTvSubtitle
                   : CsDns.labelFor(_dnsChoice))
-            : l10n.dnsSubtitle,
+            : (kNovelOnly
+                  ? 'Encrypted DNS for novel sources'
+                  : l10n.dnsSubtitle),
         keywords:
             'dns cloudflare google adguard quad9 isp block bypass private',
         trailing: _value(
@@ -1366,18 +1658,85 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(
                     _isTv ? 56 : 20,
                     _isTv ? 24 : 12,
-                    _isTv ? 48 : 20,
-                    _isTv ? 16 : 14,
+                    _isTv ? 48 : 16,
+                    _isTv ? 16 : 12,
                   ),
-                  child: _settingsWordmark(size: _isTv ? 34 : 30),
+                  child: _isTv
+                      ? _settingsWordmark(size: 34)
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'INKBOUND STUDIO',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.4,
+                                      color: Color(0xFFF5B041),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  _settingsWordmark(size: 32),
+                                ],
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => Navigator.of(
+                                context,
+                              ).push(AuraShellScreen.route()),
+                              child: Container(
+                                height: 38,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0x337B72FF),
+                                      Color(0x2AF5B041),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(19),
+                                  border: Border.all(
+                                    color: const Color(0x777B72FF),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 15,
+                                      color: Color(0xFFF5B041),
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Aura',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFF7F8FC),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
               );
               if (!_isTv) children.add(_searchField(query));
               if (query.isEmpty) {
-                // Browse view: account row + one tappable row per section.
-                children
-                  ..add(_accountCard(context))
-                  ..addAll(_categoryRows(entries));
+                // Browse view: studio telemetry card + quick shortcuts + grouped categories.
+                children.add(_accountCard(context));
+                if (!_isTv) children.add(_quickActionsStrip(context));
+                children.addAll(_categoryRows(entries));
               } else {
                 // Search cuts across every section (unchanged behaviour).
                 children.addAll(_buildSettingsList(entries, query));
@@ -1530,38 +1889,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// sub-page. Built from the same [entries], so counts/conditionals stay in
   /// sync — an empty section (e.g. all-Android entries on iOS) is skipped.
   List<Widget> _categoryRows(List<_SettingsEntry> entries) {
-    final tiles = <Widget>[];
-    for (final section in _sectionOrder) {
-      final items = entries.where((e) => e.section == section).toList();
-      if (items.isEmpty) continue;
-      tiles.add(
-        SettingsTile(
-          icon: settingsSectionIcon(section),
-          title: settingsSectionTitle(context.l10n, section),
-          subtitle: settingsSectionSummary(context.l10n, section),
-          iconAccent: tiles.isEmpty, // accent the lead row
-          // The identity card above is not focusable (there is nothing to sign
-          // in to), so on TV the lead category row takes the initial focus -
-          // otherwise the D-pad would arrive with nothing selected.
-          autofocus: _isTv && tiles.isEmpty,
-          // A section with a single destination (Playback, History,
-          // Notifications) opens it directly — no redundant one-row sub-page.
-          // Multi-item sections: phone uses in-hub drill-down; TV pushes a
-          // section page so the transition matches Playback.
-          onTap: items.length == 1
-              ? items.first.onTap
-              : () {
-                  if (_isTv) {
-                    final id = section;
-                    _pushBuilder((ctx) => _tvSectionPage(ctx, id));
-                  } else {
-                    _settingsCubit.open(section);
-                  }
-                },
-        ),
-      );
+    SettingsTile buildCategoryTile(
+      String section,
+      List<_SettingsEntry> items, {
+      required bool isFirst,
+    }) => SettingsTile(
+      icon: settingsSectionIcon(section),
+      title: settingsSectionTitle(context.l10n, section),
+      subtitle: settingsSectionSummary(context.l10n, section),
+      iconAccent: isFirst,
+      autofocus: _isTv && isFirst,
+      onTap: items.length == 1
+          ? items.first.onTap
+          : () {
+              if (_isTv) {
+                final id = section;
+                _pushBuilder((ctx) => _tvSectionPage(ctx, id));
+              } else {
+                _settingsCubit.open(section);
+              }
+            },
+    );
+
+    if (_isTv) {
+      final tiles = <Widget>[];
+      for (final section in _sectionOrder) {
+        final items = entries.where((e) => e.section == section).toList();
+        if (items.isEmpty) continue;
+        tiles.add(buildCategoryTile(section, items, isFirst: tiles.isEmpty));
+      }
+      return [SettingsCard(children: tiles)];
     }
-    return [SettingsCard(children: tiles)];
+
+    const groups = <(String label, List<String> sections)>[
+      (
+        'Library & Sources',
+        [
+          SettingsSection.playback,
+          SettingsSection.reading,
+          SettingsSection.sources,
+          SettingsSection.history,
+          SettingsSection.downloads,
+        ],
+      ),
+      (
+        'Personalization',
+        [SettingsSection.interface, SettingsSection.notifications],
+      ),
+      (
+        'Account & System',
+        [
+          SettingsSection.account,
+          SettingsSection.advanced,
+          SettingsSection.about,
+        ],
+      ),
+    ];
+
+    final out = <Widget>[];
+    var firstGroup = true;
+    for (final g in groups) {
+      final tiles = <Widget>[];
+      for (final section in g.$2) {
+        final items = entries.where((e) => e.section == section).toList();
+        if (items.isEmpty) continue;
+        tiles.add(buildCategoryTile(section, items, isFirst: tiles.isEmpty));
+      }
+      if (tiles.isEmpty) continue;
+      out
+        ..add(SettingsSectionLabel(g.$1, first: firstGroup))
+        ..add(SettingsCard(children: tiles));
+      firstGroup = false;
+    }
+    return out;
   }
 
   /// A section's rows, split into cards under their [_SettingsEntry.group]
@@ -1614,78 +2014,153 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return out;
   }
 
-  /// Compact app-bar-style header for a section sub-page: a small back chevron
-  /// + an 18px title with a hairline underneath (replaces the oversized title).
-  /// On TV, a D-pad Back control pops the section via [SettingsCubit.back].
-  Widget _sectionHeader(String section) => Padding(
-    padding: EdgeInsets.fromLTRB(_isTv ? 16 : 6, _isTv ? 8 : 4, 16, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+  /// Section sub-page header: TV keeps its D-pad Back button; phone uses a
+  /// Midnight Ink glass back pill + section icon badge + subtitle.
+  Widget _sectionHeader(String section) {
+    if (_isTv) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_isTv)
-              // Pop the section via cubit — don't Navigator.pop (that used to
-              // bubble to the TV shell and leave the Settings tab entirely).
-              TvFocusable(
-                semanticLabel: 'Back',
-                onTap: _settingsCubit.back,
-                child: ExcludeSemantics(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.arrow_back_rounded,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Back',
-                          style: AppText.body.copyWith(
+            Row(
+              children: [
+                // Pop the section via cubit — don't Navigator.pop (that used to
+                // bubble to the TV shell and leave the Settings tab entirely).
+                TvFocusable(
+                  semanticLabel: 'Back',
+                  onTap: _settingsCubit.back,
+                  child: ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.arrow_back_rounded,
                             color: AppColors.textPrimary,
+                            size: 20,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Text(
+                            'Back',
+                            style: AppText.body.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              )
-            else
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.textPrimary,
-                  size: 18,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    settingsSectionTitle(context.l10n, section),
+                    style: AppText.headline.copyWith(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                onPressed: _settingsCubit.back,
-              ),
-            SizedBox(width: _isTv ? 12 : 2),
-            Expanded(
-              child: Text(
-                settingsSectionTitle(context.l10n, section),
-                style: AppText.headline.copyWith(
-                  fontSize: _isTv ? 22 : 18,
-                  fontWeight: FontWeight.w700,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              ],
             ),
+            const SizedBox(height: 6),
+            const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+            const SizedBox(height: 14),
           ],
         ),
-        const SizedBox(height: 6),
-        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
-        const SizedBox(height: 14),
-      ],
-    ),
-  );
+      );
+    }
+
+    final title = settingsSectionTitle(context.l10n, section);
+    final summary = settingsSectionSummary(context.l10n, section);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      child: Row(
+        children: [
+          Material(
+            color: Color.lerp(AppColors.bg, AppColors.surface, 0.85),
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _settingsCubit.back,
+              child: Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  color: AppColors.textPrimary,
+                  size: 16,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: AppText.headline.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (summary.isNotEmpty) ...[
+                  const SizedBox(height: 1),
+                  Text(
+                    summary,
+                    style: AppText.caption.copyWith(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: AppColors.accent.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Icon(
+              settingsSectionIcon(section),
+              color: AppColors.accent,
+              size: 18,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _settingsWordmark({required double size}) {
     return Text.rich(
