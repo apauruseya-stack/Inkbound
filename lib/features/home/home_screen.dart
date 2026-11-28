@@ -872,6 +872,66 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
+  String _topRankedTitle() {
+    final mode = sl<ContentModeCubit>().state;
+    return switch (mode) {
+      ContentMode.novel => 'Top 10 Novels',
+      ContentMode.manga => 'Top 10 Manga',
+      ContentMode.anime => 'Top 10 Today',
+    };
+  }
+
+  List<MediaItem> _getTopRankedItems(HomeState state) {
+    final seen = <String>{};
+    final list = <MediaItem>[];
+
+    for (final item in state.heroItems) {
+      final key = item.title.trim().toLowerCase();
+      if (seen.add(key)) {
+        list.add(item);
+        if (list.length >= 10) return list;
+      }
+    }
+
+    if (state.sections != null) {
+      for (final sec in state.sections!) {
+        for (final item in sec.items) {
+          final key = item.title.trim().toLowerCase();
+          if (seen.add(key)) {
+            list.add(item);
+            if (list.length >= 10) return list;
+          }
+        }
+      }
+    }
+
+    return list;
+  }
+
+  Widget _topRankedRow(List<MediaItem> items) {
+    return _animated(
+      ContentRow(
+        title: _topRankedTitle(),
+        itemWidth: 158,
+        itemHeight: 220,
+        itemCount: items.length.clamp(0, 10),
+        itemBuilder: (c, i) => RankedPosterCard(
+          rank: i + 1,
+          title: items[i].title,
+          imageUrl: items[i].cover,
+          headers: items[i].coverHeaders,
+          cardWidth: 100,
+          numberWidth: 58,
+          qualityBadge: items[i].quality,
+          scoreBadge: items[i].score,
+          dubBadge: items[i].dubBadge,
+          onTap: () => _openDetail(items[i]),
+          onLongPress: () => _showInfo(items[i]),
+        ),
+      ),
+    );
+  }
+
   /// Open one streaming service's catalogue from the rail.
   ///
   /// Goes straight to the paginated grid rather than via the services screen —
@@ -1909,6 +1969,22 @@ class _HomeViewState extends State<_HomeView>
 
                       // ── Search & Sync Capsule Bar ────────────────────────────
                       SliverToBoxAdapter(child: _searchSyncBar()),
+
+                      // ── Top 10 Ranked Row ────────────────────────────────────
+                      if (!showSkeletons && !noSourceForMode && !loadedEmpty)
+                        Builder(
+                          builder: (context) {
+                            final rankedItems = _getTopRankedItems(state);
+                            if (rankedItems.length < 3) {
+                              return const SliverToBoxAdapter(
+                                child: SizedBox.shrink(),
+                              );
+                            }
+                            return SliverToBoxAdapter(
+                              child: _topRankedRow(rankedItems),
+                            );
+                          },
+                        ),
 
                       // ── The arrangement ─────────────────────────────────────
                       // state.rows is the merged view of this load: the local

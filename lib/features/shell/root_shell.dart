@@ -552,37 +552,47 @@ class _FloatingDock extends StatelessWidget {
     final pillPad = 9 - 5 * t;
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 0, side, bottomInset + 12),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 6, vertical: pillPad),
-            decoration: BoxDecoration(
-              // Light enough that content ghosts through even on dark
-              // screens (My List / Settings) — 0.75 read as a solid slab
-              // anywhere the page behind wasn't bright.
-              color: AppColors.surface.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 20,
+              offset: const Offset(0, 6),
             ),
-            child: Row(
-              children: [
-                for (final tab in first) _item(context, tab, labels),
-                if (centre != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    // Sized down rather than scaled in place: it is the tallest
-                    // thing in the row, so leaving it at 50 would hold the
-                    // whole dock open no matter what the tabs did.
-                    child: SizedBox(
-                      width: fab,
-                      height: fab,
-                      child: FittedBox(fit: BoxFit.contain, child: centre!),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: pillPad),
+              decoration: BoxDecoration(
+                // Translucent acrylic glass surface
+                color: AppColors.surface.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              child: Row(
+                children: [
+                  for (final tab in first) _item(context, tab, labels),
+                  if (centre != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      // Sized down rather than scaled in place: it is the tallest
+                      // thing in the row, so leaving it at 50 would hold the
+                      // whole dock open no matter what the tabs did.
+                      child: SizedBox(
+                        width: fab,
+                        height: fab,
+                        child: FittedBox(fit: BoxFit.contain, child: centre!),
+                      ),
                     ),
-                  ),
-                for (final tab in rest) _item(context, tab, labels),
-              ],
+                  for (final tab in rest) _item(context, tab, labels),
+                ],
+              ),
             ),
           ),
         ),

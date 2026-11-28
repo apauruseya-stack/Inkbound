@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import 'reveal_item.dart';
 
@@ -96,22 +95,62 @@ class _Header extends StatelessWidget {
           if (onSeeAll != null)
             Row(
               children: [
-                Expanded(child: Text(title, style: AppText.headline)),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: AppText.headline.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
                 GestureDetector(
                   onTap: onSeeAll,
                   behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      'See All',
-                      style: AppText.caption.copyWith(color: AppColors.accent),
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0x1F8AB4FF),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: const Color(0x4D8AB4FF),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: const [
+                        Text(
+                          'See All',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF8AB4FF),
+                          ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: Color(0xFF8AB4FF),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ],
             )
           else
-            Text(title, style: AppText.headline),
+            Text(
+              title,
+              style: AppText.headline.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
+            ),
         ],
       ),
     );

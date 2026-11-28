@@ -137,9 +137,17 @@ class _PosterCardState extends State<PosterCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Stack(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 1,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: Stack(
                     fit: StackFit.expand,
                     children: [
                       if (widget.imageUrl == null)
@@ -237,6 +245,7 @@ class _PosterCardState extends State<PosterCard> {
                   ),
                 ),
               ),
+            ),
               if (widget.showTitle) ...[
                 const SizedBox(height: _kTitleGap),
                 // A FIXED two-line box, even for a one-line title. The image
@@ -304,22 +313,26 @@ class _ScoreTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(4, 2, 5, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(4),
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: const Color(0x66FFC53D),
+          width: 0.8,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.star_rounded, size: 10, color: Color(0xFFFFC53D)),
-          const SizedBox(width: 2),
+          const SizedBox(width: 2.5),
           Text(
             _outOfTen,
             style: TextStyle(
               fontFamily: AppText.fontFamily,
               fontFamilyFallback: AppText.fontFamilyFallback,
-              fontSize: 9,
+              fontSize: 9.5,
               height: 1.1,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.3,
@@ -339,20 +352,24 @@ class _PosterTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(4),
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.18),
+          width: 0.8,
+        ),
       ),
       child: Text(
         text,
         style: TextStyle(
           fontFamily: AppText.fontFamily,
           fontFamilyFallback: AppText.fontFamilyFallback,
-          fontSize: 9,
+          fontSize: 9.5,
           height: 1.1,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
+          letterSpacing: 0.4,
           color: Colors.white,
         ),
       ),

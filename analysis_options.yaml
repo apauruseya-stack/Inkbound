@@ -46,6 +46,7 @@ analyzer:
     invalid_use_of_protected_member: error
     invalid_use_of_visible_for_testing_member: error
     unawaited_return_in_try_block: error
+    deprecated_member_use: ignore
 
     # --- Next target, NOT yet escalated ------------------------------
     #

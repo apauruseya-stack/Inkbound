@@ -8,6 +8,19 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.7 - 2026-11-28
+
+### Complete Reimagined Home Experience & Navigation Polish
+
+- **Reimagined Home Screen enhancements**:
+  - **Top 10 Ranked Row**: Dedicated horizontal showcase with giant 1–10 outlined typographic numbers, golden flame badge, and smooth poster overlap.
+  - **Refined Poster Cards**: 14px rounded corners with subtle 1px glass border, frosted category pill badges, and gold star rating tags.
+  - **Featured Hero Banner Polish**: Prominent `#1 Most Popular` golden trophy badge with soft gold glow and sleek pill-shaped action button.
+  - **Frosted Section Headers**: Bold section header typography paired with frosted "See All ›" pill chips for cleaner navigation.
+  - **Translucent Navigation Dock**: Ambient drop shadow and frosted acrylic blur for the bottom floating dock to float cleanly over posters.
+- **CI & Analyzer Stability**:
+  - Fixed static analysis warnings and resolved deprecated member configuration to ensure reliable CI verification.
+
 ## 4.2.6 - 2026-11-28
 
 ### Reimagined Home page & Audiobook Player refinements

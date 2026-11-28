@@ -307,6 +307,39 @@ class _FeaturedHeroState extends State<FeaturedHero> {
             ),
           ),
 
+          // Top-left floating badge: #1 Most Popular / Trending
+          Positioned(
+            top: 14,
+            left: 14,
+            child: Container(
+              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  Icon(Icons.star_rounded, size: 14, color: Color(0xFFFFB020)),
+                  SizedBox(width: 5),
+                  Text(
+                    '#1 Most Popular',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           // ── Content ───────────────────────────────────────────────────────
           // Anchored low in the card (Netflix/Apple-TV+-style) so there's no
           // dead space below the buttons.
@@ -435,9 +468,9 @@ class _FeaturedHeroState extends State<FeaturedHero> {
   Widget _playButton() {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(22),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(22),
         onTap: widget.onPlay,
         child: SizedBox(
           width: 138,
