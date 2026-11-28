@@ -72,17 +72,6 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     ('ltr', 'Left to right'),
     ('rtl', 'Right to left'),
   ];
-  static const List<(String, String)> _themeOptions = [
-    ('apple_premium', 'Apple Premium'),
-    ('luxury_cinematic', 'Luxury Cinematic'),
-    ('bold_editorial', 'Bold Editorial'),
-    ('signature_fusion', 'Signature Fusion'),
-    ('dark', 'Dark'),
-    ('black', 'Black'),
-    ('sepia', 'Sepia'),
-    ('gray', 'Gray'),
-    ('paper', 'Paper'),
-  ];
   static const List<(String, String)> _highlightStyleOptions = [
     ('wash', 'Wash'),
     ('underline', 'Underline'),

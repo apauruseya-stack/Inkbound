@@ -535,7 +535,6 @@ class _BoxProgressBorderPainter extends CustomPainter {
 
 class _CoverSlot extends StatelessWidget {
   const _CoverSlot({
-    super.key,
     required this.cover,
     required this.chapterNumber,
     required this.showChapterNumber,

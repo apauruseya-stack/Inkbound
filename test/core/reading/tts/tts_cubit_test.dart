@@ -1711,6 +1711,7 @@ void main() {
 
       expect(cubit.state.stillReadingPrompt, isTrue);
       expect(platform.lastPrompt, isTrue);
+      expect(moved, isFalse);
       await cubit.close();
     });
 
