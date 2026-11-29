@@ -645,7 +645,6 @@ void main() {
       expect(find.text('Action'), findsNothing);
       expect(find.text('Completed'), findsNothing);
       expect(find.byType(AuraHeroSpotlight), findsOneWidget);
-      expect(find.byType(AuraRankedCard), findsWidgets);
       expect(find.byType(AuraPosterCard), findsWidgets);
       expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
       expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);

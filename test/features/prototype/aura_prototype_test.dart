@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/core/di/injector.dart';
 import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
+import 'package:watch_app/core/ui/source_icon_tile.dart';
 import 'package:watch_app/features/prototype/aura_detail_screen.dart';
 import 'package:watch_app/features/prototype/aura_shell_screen.dart';
 import 'package:watch_app/features/prototype/aura_widgets.dart';
@@ -199,5 +200,88 @@ void main() {
         expect(find.text('1/10'), findsOneWidget);
       },
     );
+  });
+
+  testWidgets('poster cards keep one cover height when a title wraps', (
+    tester,
+  ) async {
+    MediaItem novel(String id, String title) => MediaItem(
+      id: id,
+      title: title,
+      url: '/$id',
+      type: ProviderType.novel,
+      sourceId: 'src',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 222,
+            child: Row(
+              children: [
+                AuraPosterCard(
+                  item: novel('short', 'Hidden Marriage'),
+                  onTap: () {},
+                ),
+                AuraPosterCard(
+                  item: novel(
+                    'long',
+                    'Trial Marriage Husband: Need to Work Hard',
+                  ),
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final covers = find.byType(AuraCoverImage);
+    expect(covers, findsNWidgets(2));
+    // The cover must not repeat the title: the caption is the only copy, so
+    // screen readers announce it once and the row doesn't read doubled.
+    expect(find.text('Hidden Marriage'), findsOneWidget);
+    expect(
+      find.text('Trial Marriage Husband: Need to Work Hard'),
+      findsOneWidget,
+    );
+    // The two-line caption must not steal a line from its own cover: both
+    // posters have to be the same height or the row reads as ragged.
+    expect(
+      tester.getSize(covers.at(1)).height,
+      moreOrLessEquals(tester.getSize(covers.at(0)).height),
+    );
+  });
+
+  testWidgets('section header shows a source mark without reading it aloud', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AuraSectionHeader(
+            title: 'Novel Fire',
+            onSeeAll: () {},
+            leading: const SourceIconTile(name: 'Novel Fire', size: 22),
+          ),
+        ),
+      ),
+    );
+
+    // Source identity renders…
+    expect(find.byType(SourceIconTile), findsOneWidget);
+    // …but the title is still the single accessible label; the mark itself
+    // is decorative and never announced on top of the title.
+    expect(find.text('Novel Fire'), findsOneWidget);
+    expect(tester.getSemantics(find.text('Novel Fire')).label, 'Novel Fire');
+    expect(
+      find.bySemanticsLabel(RegExp('^N\$')),
+      findsNothing,
+      reason: 'the monogram fallback is excluded from semantics',
+    );
+    handle.dispose();
   });
 }

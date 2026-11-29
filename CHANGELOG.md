@@ -8,6 +8,17 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.10 - 2026-11-29
+
+### Lighter Aura Home, Even Covers & Source Identity
+
+- **A lighter Home**: removed the time-of-day greeting and the Top 10 ranked row from the novel-only Home screen — the page is now just the sources you installed and what they're reading.
+- **Each title reads once**: cover-less books now show a quiet monogram instead of printing the title inside the cover, and the decorative cover is hidden from screen readers, so no book is announced twice.
+- **Even posters**: a fixed two-line caption slot keeps every cover in a row the same height even when a title wraps; captions are lighter so the artwork carries the page.
+- **Easier to tap**: filter pills, "See all" and header icons now have 48dp touch targets.
+- **Source identity**: each Home row shows its source logo before the section title, and the filter strip fades at the edges so a clipped pill reads as scrollable instead of cut off.
+- **Tests**: regression coverage for equal cover heights and for the source mark being excluded from the semantics tree.
+
 ## 4.2.9 - 2026-11-29
 
 ### Novel Sources Behind ISP Blocks, Clearer Block States & Reader Typography

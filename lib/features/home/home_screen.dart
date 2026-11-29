@@ -75,6 +75,7 @@ import '../../core/ui/media_info_sheet.dart';
 import '../../core/ui/poster_card.dart';
 import '../../core/ui/ranked_poster_card.dart';
 import '../../core/ui/row_skeleton.dart';
+import '../../core/ui/source_icon_tile.dart';
 import '../../core/ui/source_switcher.dart';
 import '../../core/ui/states.dart';
 import '../detail/detail_screen.dart';
@@ -206,6 +207,7 @@ class _HomeViewState extends State<_HomeView>
   @override
   void dispose() {
     _slashCtrl.dispose();
+    _filterScroll.dispose();
     super.dispose();
   }
 
@@ -1903,14 +1905,6 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
-  String _auraGreeting([bool? incognito]) {
-    if (incognito ?? IncognitoMode.notifier.value) return 'INCOGNITO MODE';
-    final h = DateTime.now().hour;
-    if (h < 12) return 'GOOD MORNING';
-    if (h < 17) return 'GOOD AFTERNOON';
-    return 'GOOD EVENING';
-  }
-
   String? _activeSectionFilter(List<HomeSection> sections) {
     final selected = _selectedSectionTitle;
     if (selected == null) return null;
@@ -1926,24 +1920,6 @@ class _HomeViewState extends State<_HomeView>
       if (deduped.length >= 2) return deduped;
     }
     return items;
-  }
-
-  List<MediaItem> _auraTopRankedItems(HomeState state, MediaItem? hero) {
-    final sections = state.sections ?? const <HomeSection>[];
-    final selected = _activeSectionFilter(sections);
-    final List<MediaItem> all;
-    if (selected != null) {
-      final seen = <String>{};
-      all = [
-        for (final s in sections)
-          if (s.title == selected)
-            for (final item in s.items)
-              if (seen.add(item.title.trim().toLowerCase())) item,
-      ];
-    } else {
-      all = _getTopRankedItems(state);
-    }
-    return _dedupeAgainstHero(all, hero).take(10).toList();
   }
 
   List<MediaItem> _auraSpotlightItems(HomeState state) {
@@ -2078,34 +2054,90 @@ class _HomeViewState extends State<_HomeView>
       return const SizedBox.shrink();
     }
     final active = _activeSectionFilter(sections);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SizedBox(
-        height: 38,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              if (showSwitcher)
-                const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: HomeSourceSwitcherSlot(),
-                ),
-              if (showSourcePills) ...[
-                _auraFilterPill('All', active: active == null, value: null),
-                for (final s in sections)
-                  _auraFilterPill(
-                    s.title,
-                    active: active == s.title,
-                    value: s.title,
+    // Scrollability isn't known until layout; check after this frame.
+    _scheduleFilterScrollCheck();
+    return SizedBox(
+      height: 48,
+      // Fade only the edge that actually has more content behind it, so a
+      // partially-clipped pill reads as "scrollable", never "cut off".
+      child: ShaderMask(
+        shaderCallback: _filterEdgeShader,
+        blendMode: BlendMode.dstIn,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            _scheduleFilterScrollCheck();
+            return false;
+          },
+          child: SingleChildScrollView(
+            controller: _filterScroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                if (showSwitcher)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: HomeSourceSwitcherSlot(),
                   ),
+                if (showSourcePills) ...[
+                  _auraFilterPill('All', active: active == null, value: null),
+                  for (final s in sections)
+                    _auraFilterPill(
+                      s.title,
+                      active: active == s.title,
+                      value: s.title,
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// `dstIn` shader: opaque in the middle, transparent at whichever edge has
+  /// off-screen content. Widths are logical px against the strip's own rect.
+  Shader _filterEdgeShader(Rect rect) {
+    const fadeLeft = 18.0;
+    const fadeRight = 24.0;
+    final w = rect.width <= 0 ? 1.0 : rect.width;
+    final l = _filterCanScrollLeft ? (fadeLeft / w).clamp(0.0, 0.2) : 0.0;
+    final r = _filterCanScrollRight ? (fadeRight / w).clamp(0.0, 0.2) : 0.0;
+    return LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: [
+        l > 0 ? Colors.transparent : Colors.white,
+        Colors.white,
+        Colors.white,
+        r > 0 ? Colors.transparent : Colors.white,
+      ],
+      stops: [0.0, l, 1.0 - r, 1.0],
+    ).createShader(rect);
+  }
+
+  void _scheduleFilterScrollCheck() {
+    if (_filterCheckScheduled) return;
+    _filterCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _filterCheckScheduled = false;
+      _updateFilterScrollState();
+    });
+  }
+
+  void _updateFilterScrollState() {
+    if (!mounted || !_filterScroll.hasClients) return;
+    final position = _filterScroll.position;
+    final extent = position.maxScrollExtent;
+    final left = position.pixels > 0.5;
+    final right = extent.isFinite && extent > 0.5 && extent - position.pixels > 0.5;
+    if (left != _filterCanScrollLeft || right != _filterCanScrollRight) {
+      setState(() {
+        _filterCanScrollLeft = left;
+        _filterCanScrollRight = right;
+      });
+    }
   }
 
   Widget _auraFilterPill(
@@ -2116,27 +2148,35 @@ class _HomeViewState extends State<_HomeView>
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => setState(() {
           _selectedSectionTitle =
               (value != null && _selectedSectionTitle == value) ? null : value;
         }),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? AuraTokens.amber : AuraTokens.surface,
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(
-              color: active ? AuraTokens.amber : AuraTokens.glassBorder,
+        // The pill fills the 48dp row, so the whole chip is the touch target
+        // instead of a 34dp sliver of it.
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active ? AuraTokens.amber : AuraTokens.surface,
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(
+                  color: active ? AuraTokens.amber : AuraTokens.glassBorder,
+                ),
+              ),
+              child: Text(
+                label,
+                style: AuraTokens.label(
+                  12,
+                  active ? Colors.black : AuraTokens.textSecondary,
+                ).copyWith(fontWeight: active ? FontWeight.w800 : FontWeight.w600),
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            style: AuraTokens.label(
-              12,
-              active ? Colors.black : AuraTokens.textSecondary,
-            ).copyWith(fontWeight: active ? FontWeight.w800 : FontWeight.w600),
           ),
         ),
       ),
@@ -2180,14 +2220,10 @@ class _HomeViewState extends State<_HomeView>
         bellButton(false),
     ];
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: IncognitoMode.notifier,
-      builder: (_, incognito, _) => AuraGlassHeader(
-        title: 'Inkbound',
-        subtitle: _auraGreeting(incognito),
-        scrolled: _scrolled,
-        actions: actions,
-      ),
+    return AuraGlassHeader(
+      title: 'Inkbound',
+      scrolled: _scrolled,
+      actions: actions,
     );
   }
 
@@ -2215,10 +2251,43 @@ class _HomeViewState extends State<_HomeView>
         : const SliverToBoxAdapter(child: SizedBox.shrink()),
   };
 
+  /// Source identity for a Home row, or null when the row isn't a source feed.
+  /// Keyed by `sourceId`; only successful lookups are cached.
+  final Map<String, String> _sourceIconCache = {};
+
+  // ── Filter strip scroll edges ─────────────────────────────────────────────
+  /// Drives the source-pill strip; [_filterCanScrollLeft]/[_filterCanScrollRight]
+  /// fade the clipped edge so a pill peeking past the screen reads as
+  /// "scrollable" rather than "cut off".
+  final ScrollController _filterScroll = ScrollController();
+  bool _filterCanScrollLeft = false;
+  bool _filterCanScrollRight = false;
+  bool _filterCheckScheduled = false;
+
   Widget _auraSectionSliver(HomeSection section, MediaItem? hero) {
     final items = _dedupeAgainstHero(section.items, hero);
     if (items.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    // On novel-only Home every row IS one installed source, and the section
+    // title is that source's name. A small logo makes the row read as "from
+    // here" instead of three identically-shaped titles — especially when a
+    // cover fails to load and the row would otherwise be a wall of monograms.
+    final sourceId = items.first.sourceId;
+    final sourceRow = sourceId.startsWith('lnr:');
+    final pluginId = sourceRow ? sourceId.substring(4) : null;
+    String? iconUrl;
+    if (pluginId != null) {
+      iconUrl = _sourceIconCache[sourceId];
+      if (iconUrl == null) {
+        final manager = sl.isRegistered<LnReaderManager>()
+            ? sl<LnReaderManager>()
+            : null;
+        final found = manager?.metaFor(pluginId)?.iconUrl;
+        if (found != null && found.isNotEmpty) {
+          iconUrl = _sourceIconCache[sourceId] = found;
+        }
+      }
     }
     return SliverToBoxAdapter(
       child: Column(
@@ -2227,6 +2296,9 @@ class _HomeViewState extends State<_HomeView>
         children: [
           AuraSectionHeader(
             title: section.title,
+            leading: sourceRow
+                ? SourceIconTile(name: section.title, icon: iconUrl, size: 22)
+                : null,
             onSeeAll: () => _openSeeAll(section),
           ),
           SizedBox(
@@ -2249,32 +2321,6 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
-  Widget _auraTopRankedSliver(List<MediaItem> ranked) => SliverToBoxAdapter(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AuraSectionHeader(title: _topRankedTitle(), badge: 'HOT'),
-        SizedBox(
-          height: 214,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: ranked.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (_, i) => AuraRankedCard(
-              rank: i + 1,
-              item: ranked[i],
-              onTap: () => _openDetail(ranked[i]),
-              onLongPress: () => _showInfo(ranked[i]),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-      ],
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     if (sl<AppMode>().isTv) return const HomeScreenTv();
@@ -2289,6 +2335,7 @@ class _HomeViewState extends State<_HomeView>
         if (!mounted) return;
         _metaCache.clear();
         _heroSynopsisCache.clear();
+        _sourceIconCache.clear();
         _heroPrewarmed = false;
         _selectedSectionTitle = null;
         context.read<HomeCubit>().load(reset: true);
@@ -2353,9 +2400,6 @@ class _HomeViewState extends State<_HomeView>
                     final MediaItem? hero =
                         spotlights.isNotEmpty ? spotlights.first : null;
                     if (hero != null) _prewarmHeroMeta(spotlights);
-                    final ranked = (!showSkeletons && !noSourceForMode && !loadedEmpty)
-                        ? _auraTopRankedItems(state, hero)
-                        : const <MediaItem>[];
 
                     return CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(
@@ -2388,7 +2432,6 @@ class _HomeViewState extends State<_HomeView>
                               ),
                             ),
                           ),
-                        if (ranked.length >= 3) _auraTopRankedSliver(ranked),
                         if (!showSkeletons && !noSourceForMode)
                           if (state.rows case final rows?)
                             ...rows.map(

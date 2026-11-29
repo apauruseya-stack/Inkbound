@@ -89,58 +89,83 @@ class _EditorialFallbackCover extends StatelessWidget {
     final palette =
         AuraShowcaseData.coverPalettes[itemId] ??
         _paletteFromTitle(title);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: palette,
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            right: -18,
-            top: -18,
-            child: Container(
-              width: 82,
-              height: 82,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.06),
-              ),
-            ),
+    // A quiet monogram instead of the title. The poster's caption already
+    // names the book, so printing it inside the cover too read as a
+    // duplicate — and made every cover-less title announced twice by
+    // screen readers.
+    final initial = _initialOf(title);
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: palette,
           ),
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final monogram = (constraints.maxWidth * 0.42)
+                .clamp(26.0, 92.0)
+                .toDouble();
+            return Stack(
+              fit: StackFit.expand,
               children: [
-                Container(
-                  width: 18,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: AuraTokens.amber.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(2),
+                Positioned(
+                  right: -18,
+                  top: -18,
+                  child: Container(
+                    width: 82,
+                    height: 82,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.06),
+                    ),
                   ),
                 ),
-                Text(
-                  title,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: AuraTokens.cardTitle(12.5).copyWith(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    height: 1.15,
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        width: 18,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: AuraTokens.amber.withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      Text(
+                        initial,
+                        maxLines: 1,
+                        // Decorative: sized off the cover, not the OS font
+                        // scale, so it can never outgrow the poster.
+                        textScaler: TextScaler.noScaling,
+                        style: AuraTokens.display(monogram).copyWith(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
+  }
+
+  /// First alphanumeric character of [title] — "The Trial…" still gets "T",
+  /// and a title made only of punctuation degrades to "?" rather than a gap.
+  static String _initialOf(String title) {
+    for (final rune in title.trim().runes) {
+      final char = String.fromCharCode(rune);
+      if (RegExp('[A-Za-z0-9]').hasMatch(char)) return char.toUpperCase();
+    }
+    return '?';
   }
 
   static List<Color> _paletteFromTitle(String title) {
@@ -250,44 +275,53 @@ class AuraHeaderIconButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: 38,
-          height: 38,
-          margin: const EdgeInsets.only(left: 8),
-          decoration: BoxDecoration(
-            color: accent
-                ? AuraTokens.indigoSoft
-                : Colors.white.withValues(alpha: 0.07),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: accent
-                  ? AuraTokens.indigo.withValues(alpha: 0.45)
-                  : AuraTokens.glassBorder,
-            ),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: accent ? AuraTokens.indigo : AuraTokens.textPrimary,
-              ),
-              if (badgeDot)
-                Positioned(
-                  top: 7,
-                  right: 7,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: AuraTokens.amber,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
+        // 48dp touch target; the visible circle stays 38 so the header's
+        // rhythm is unchanged. The slack on each side also supplies the gap
+        // between neighbouring circles.
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: accent
+                    ? AuraTokens.indigoSoft
+                    : Colors.white.withValues(alpha: 0.07),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: accent
+                      ? AuraTokens.indigo.withValues(alpha: 0.45)
+                      : AuraTokens.glassBorder,
                 ),
-            ],
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 19,
+                    color: accent ? AuraTokens.indigo : AuraTokens.textPrimary,
+                  ),
+                  if (badgeDot)
+                    Positioned(
+                      top: 7,
+                      right: 7,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AuraTokens.amber,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -560,6 +594,7 @@ class AuraHeroSpotlight extends StatefulWidget {
        _onToggleList = onToggleList,
        _onToggleItem = onToggleItem;
 
+  /// How many novels the hero rail pages through.
   static const int maxSpotlights = 10;
 
   final MediaItem? _singleItem;
@@ -1075,84 +1110,109 @@ class AuraSectionHeader extends StatelessWidget {
     required this.title,
     this.badge,
     this.onSeeAll,
+    this.leading,
   });
 
   final String title;
   final String? badge;
   final VoidCallback? onSeeAll;
 
+  /// Optional identity mark before the title (a source's logo on Home rows).
+  /// Decorative: the title already names what the row is, so it is excluded
+  /// from the semantics tree rather than announced twice.
+  final Widget? leading;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AuraTokens.sectionTitle(),
-                  ),
-                ),
-                if (badge != null) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AuraTokens.amberSoft,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+      // A fixed 48dp row keeps the title's rhythm exactly as before, while
+      // giving the "See all" pill a full-height touch target without making
+      // the pill itself any bigger.
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  if (leading != null) ...[
+                    ExcludeSemantics(child: leading!),
+                    const SizedBox(width: 9),
+                  ],
+                  Flexible(
                     child: Text(
-                      badge!,
-                      style: AuraTokens.label(10, AuraTokens.amber).copyWith(
-                        fontWeight: FontWeight.w800,
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AuraTokens.sectionTitle(),
+                    ),
+                  ),
+                  if (badge != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AuraTokens.amberSoft,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        badge!,
+                        style: AuraTokens.label(10, AuraTokens.amber).copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (onSeeAll != null) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onSeeAll,
+                child: SizedBox(
+                  height: 48,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AuraTokens.glassBorder),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'See all',
+                            style: AuraTokens.label(
+                              11.5,
+                              AuraTokens.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 15,
+                            color: AuraTokens.textSecondary,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-          if (onSeeAll != null) ...[
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onSeeAll,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AuraTokens.glassBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'See all',
-                      style: AuraTokens.label(11.5, AuraTokens.textSecondary),
-                    ),
-                    const SizedBox(width: 2),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 15,
-                      color: AuraTokens.textSecondary,
-                    ),
-                  ],
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1242,6 +1302,20 @@ class _AuraPosterCardState extends State<AuraPosterCard> {
       ),
     );
 
+    // Slightly lighter than the section headings: the covers should carry the
+    // page, not a wall of bold captions.
+    final titleStyle = AuraTokens.cardTitle(
+      12.5,
+    ).copyWith(fontWeight: FontWeight.w600);
+    // Always reserve two lines for the caption. Cards in a row share one fixed
+    // height, so a title that wraps to two lines would otherwise eat a line
+    // out of its own cover and leave it shorter than its neighbours' — the
+    // row then reads as ragged posters instead of one even grid.
+    final titleSlot =
+        2 *
+        MediaQuery.textScalerOf(context).scale(titleStyle.fontSize!) *
+        (titleStyle.height ?? 1.2);
+
     return RepaintBoundary(
       child: GestureDetector(
         onTap: widget.onTap,
@@ -1261,11 +1335,17 @@ class _AuraPosterCardState extends State<AuraPosterCard> {
                     children: [
                       Expanded(child: posterBox),
                       const SizedBox(height: 7),
-                      Text(
-                        widget.item.englishTitle ?? widget.item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AuraTokens.cardTitle(12.5),
+                      SizedBox(
+                        height: titleSlot,
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: Text(
+                            widget.item.englishTitle ?? widget.item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: titleStyle,
+                          ),
+                        ),
                       ),
                     ],
                   )
