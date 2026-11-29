@@ -1715,6 +1715,29 @@ void main() {
       await cubit.close();
     });
 
+    test('confirming at a held chapter boundary turns the page', () async {
+      final cubit = await build();
+      cubit.nowProvider = () => DateTime(2026, 11, 27, 2, 30);
+      var moved = false;
+      cubit.attachChapterNavigator(() async => moved = true);
+      cubit.attachChapterSource(
+        autoAdvance: TtsAutoAdvance(source: _FakeChapterSource(), index: 0),
+        workTitle: 'Earthsea',
+      );
+      cubit.loadChapter(bookId: 'b', chapterId: 'ch1', html: _chapterHtml);
+      await cubit.play();
+      platform.emit(const TtsSentenceStarted(0));
+      platform.emit(const TtsCompleted());
+      await Future<void>.delayed(Duration.zero);
+      expect(moved, isFalse);
+
+      cubit.confirmStillReading();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(moved, isTrue);
+      await cubit.close();
+    });
+
     test('confirmStillReading dismisses prompt and tells platform', () async {
       final cubit = await build();
       cubit.nowProvider = () => DateTime(2026, 11, 27, 2, 30);

@@ -228,4 +228,38 @@ void main() {
       await expectLater(blockedProvider.search('term', 1), throwsA(anything));
     },
   );
+
+  test('getDetail() parses comma-separated string genres like Webnovel returns', () async {
+    const commaGenresPlugin = '''
+module.exports.default = {
+  name:'Comma', site:'https://fake.test/', version:'1.0.0', filters:{},
+  popularNovels:function(p,o){return Promise.resolve([]);},
+  searchNovels:function(t,p){return Promise.resolve([]);},
+  parseNovel:function(x){return Promise.resolve({name:'Shadow Slave',genres:'Fantasy, Action , , Adventure',chapters:[]});},
+  parseChapter:function(x){return Promise.resolve('');}
+};
+''';
+    const commaMeta = LnReaderPluginMeta(
+      id: 'comma',
+      name: 'Comma',
+      site: 'https://fake.test/',
+      lang: 'en',
+      version: '1.0.0',
+      url: 'https://cdn.test/comma.js',
+      iconUrl: 'https://cdn.test/comma.png',
+    );
+    final customService = LnReaderExtensionService(
+      httpGet: (url) async => commaGenresPlugin,
+    );
+    final customManager = LnReaderManager(
+      service: customService,
+      fetch: (url, init) async => throw StateError('fetch should not be called'),
+    );
+    await customManager.init();
+    await customService.install(commaMeta);
+    final p = customManager.get('lnr:comma')!;
+
+    final detail = await p.getDetail('/n1');
+    expect(detail.genres, ['Fantasy', 'Action', 'Adventure']);
+  });
 }

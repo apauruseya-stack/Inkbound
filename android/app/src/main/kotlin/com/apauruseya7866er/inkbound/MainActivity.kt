@@ -824,10 +824,17 @@ class MainActivity : AppCompatActivity(), FlutterEngineConfigurator {
                             }
                         }
                     }
-                    // In-app DNS-over-HTTPS for CS sources (opt-in; 0 = Off).
-                    "getDns" -> result.success(host.dnsChoice())
+                    // In-app DNS-over-HTTPS for CS and novel sources (opt-in; 0 = Off).
+                    "getDns" -> result.success(
+                        com.apauruseya7866er.inkbound.cloudstream.Doh.choice(applicationContext),
+                    )
                     "setDns" -> {
                         val choice = call.argument<Int>("choice") ?: 0
+                        com.apauruseya7866er.inkbound.cloudstream.Doh.saveChoice(
+                            applicationContext,
+                            choice,
+                        )
+                        NovelHttp.setDns(choice)
                         csExecutor.execute {
                             runCatching { host.setDns(choice) }
                             runOnUiThread { result.success(true) }
@@ -1210,6 +1217,9 @@ class MainActivity : AppCompatActivity(), FlutterEngineConfigurator {
                     .takeIf { it.isNotBlank() }
             }.getOrNull()
         }
+        if (eu.kanade.tachiyomi.network.NetworkHelper.deviceUserAgent == null) {
+            eu.kanade.tachiyomi.network.NetworkHelper.deviceUserAgent = NovelHttp.deviceUserAgent
+        }
         // The Cloudflare interceptor needs a Context for its solver WebView. The
         // application context is used rather than `this` so nothing static holds
         // an Activity, matching how the Mihon lane builds its own solver.
@@ -1229,9 +1239,16 @@ class MainActivity : AppCompatActivity(), FlutterEngineConfigurator {
                 @Suppress("UNCHECKED_CAST")
                 val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
                 val body = call.argument<String>("body")
+                val forceDpiBypass = call.argument<Boolean>("forceDpiBypass") ?: false
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val resp = NovelHttp.request(url, method, headers, body)
+                        val resp = NovelHttp.request(
+                            url,
+                            method,
+                            headers,
+                            body,
+                            forceDpiBypass = forceDpiBypass,
+                        )
                         runOnUiThread {
                             result.success(
                                 mapOf(
@@ -1240,6 +1257,7 @@ class MainActivity : AppCompatActivity(), FlutterEngineConfigurator {
                                     "url" to resp.url,
                                     "headers" to resp.headers,
                                     "cloudflare" to resp.cloudflare,
+                                    "geoBlocked" to resp.geoBlocked,
                                 ),
                             )
                         }

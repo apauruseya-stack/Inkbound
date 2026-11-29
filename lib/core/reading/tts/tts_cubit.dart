@@ -119,6 +119,15 @@ class TtsCubit extends Cubit<TtsState> {
       emit(state.copyWith(stillReadingPrompt: false, clearError: true));
       unawaited(_platform.setStillReadingPrompt(false));
     }
+    // At a chapter boundary, "yes" is also the answer to the page turn the
+    // check held back: run it now rather than leaving the reader parked on a
+    // finished chapter with nothing playing.
+    final held = _heldAdvance;
+    _heldAdvance = null;
+    if (held != null) {
+      unawaited(held());
+      return;
+    }
     if (state.status == TtsStatus.paused) {
       unawaited(resume());
     }
@@ -137,6 +146,8 @@ class TtsCubit extends Cubit<TtsState> {
 
   Future<void> _onStillReadingPromptExpired() async {
     _stillReadingPromptTimer = null;
+    // Nobody answered, so the chapter that was about to start does not.
+    _heldAdvance = null;
     emit(state.copyWith(
       stillReadingPrompt: false,
       errorMessage: 'Paused: Bedtime check',
@@ -185,6 +196,9 @@ class TtsCubit extends Cubit<TtsState> {
       // the parse and losing the highlight.
       return;
     }
+
+    // A turn held by the bedtime check belonged to the chapter being left.
+    _heldAdvance = null;
 
     final parsed = SentenceParser.parseHtml(html);
     final views = _withParagraphBeats(
@@ -343,6 +357,10 @@ class TtsCubit extends Cubit<TtsState> {
   /// True while an advance is in flight, so a repeated completion cannot start
   /// a second one.
   bool _advancing = false;
+
+  /// The page turn the bedtime check held back, run when the reader confirms
+  /// they are still there. Null whenever no confirmation is pending.
+  Future<void> Function()? _heldAdvance;
 
   void attachChapterNavigator(Future<bool> Function() advance) {
     _navigator = advance;
@@ -513,6 +531,7 @@ class TtsCubit extends Cubit<TtsState> {
   Future<void> stop({bool clearPosition = true}) async {
     _stillReadingPromptTimer?.cancel();
     _stillReadingPromptTimer = null;
+    _heldAdvance = null;
     unawaited(_platform.setStillReadingPrompt(false));
     await _platform.stop();
     _cancelSleepTimer();
@@ -863,17 +882,6 @@ class TtsCubit extends Cubit<TtsState> {
       return;
     }
 
-    // A completion can arrive twice — the engine finishes on the last sentence
-    // and again as a flushed queue drains. Two advances racing each other means
-    // the second one sees a chapter that is no longer the one it asked for,
-    // decides the advance "failed", and tears down the service that the first
-    // one had just started. That reads as auto-advance never working at all.
-    if (_advancing) {
-      debugPrint('[TtsCubit] advance declined: already turning the page');
-      return;
-    }
-    _advancing = true;
-
     // Bedtime autoplay check: if autoplay is running between 12:30 AM and 7:00 AM,
     // ask "Are you still reading?" like Netflix and auto-pause if unconfirmed.
     if (_prefs.bedtimePromptEnabled && isBedtimeWindow(nowProvider())) {
@@ -882,7 +890,34 @@ class TtsCubit extends Cubit<TtsState> {
         '[TtsCubit] bedtime autoplay check: chapter $_bedtimeAutoplayChapters in night window',
       );
       _triggerStillReadingPrompt();
+      // Hold the page instead of turning it. The check exists to stop narration
+      // running unattended into the next chapter, so advancing anyway would make
+      // the prompt decorative. Confirming runs the held turn
+      // ([confirmStillReading]); letting the prompt expire drops it.
+      _heldAdvance = () => _turnPageAndContinue(autoAdvance, navigator);
+      return;
     }
+
+    await _turnPageAndContinue(autoAdvance, navigator);
+  }
+
+  /// Turns the page and carries on reading, guarding against double turns.
+  ///
+  /// Split out of [_onChapterCompleted] so the bedtime check can hold a turn and
+  /// run exactly the same one once the reader confirms. The `_advancing` guard
+  /// lives here rather than at the call sites because a completion can arrive
+  /// twice — the engine finishes on the last sentence and again as a flushed
+  /// queue drains — and both arrivals reach this method.
+  Future<void> _turnPageAndContinue(
+    TtsAutoAdvance autoAdvance,
+    Future<bool> Function() navigator,
+  ) async {
+    _heldAdvance = null;
+    if (_advancing) {
+      debugPrint('[TtsCubit] advance declined: already turning the page');
+      return;
+    }
+    _advancing = true;
 
     bool moved;
     try {

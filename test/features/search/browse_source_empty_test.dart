@@ -4,8 +4,10 @@
 // were buried in an overflow menu with no reason to open it.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/core/di/injector.dart' show sl;
+import 'package:watch_app/core/lnreader/novel_cloudflare.dart';
 import 'package:watch_app/core/models/home_section.dart';
 import 'package:watch_app/core/provider/base_provider.dart';
 import 'package:watch_app/core/provider/cf_solve_needed.dart';
@@ -29,6 +31,10 @@ class _EmptyRepo implements SourceRepository {
     homeCalls++;
     return const [];
   }
+
+  @override
+  Future<String?> cfSolveTargetFor(String sourceId) async =>
+      'https://dead.example';
 
   @override
   String baseUrlFor(String sourceId) => 'https://dead.example';
@@ -67,7 +73,10 @@ void main() {
   });
 
   tearDown(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('zangetsu/mihon'), null);
     CfSolveNeeded.clear('dead.example');
+    NovelCloudflare.clear();
     await sl<ActiveSourceCubit>().close();
     await sl.reset();
   });
@@ -104,5 +113,65 @@ void main() {
 
     expect(find.text('Solve Cloudflare'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets(
+      'a Cloudflare-blocked LNReader source offers Solve Cloudflare and reloads after solving',
+      (t) async {
+    String? solvedUrl;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('zangetsu/mihon'),
+            (call) async {
+      if (call.method == 'solveCloudflare') {
+        solvedUrl = (call.arguments as Map?)?['url'] as String?;
+      }
+      return null;
+    });
+
+    NovelCloudflare.needsSolve('https://www.webnovel.com/stories/novel');
+
+    await t.pumpWidget(harness(
+      const BrowseSourceScreen(sourceId: 'lnr:webnovel', title: 'Webnovel'),
+    ));
+    await t.pumpAndSettle();
+
+    expect(find.text('Solve Cloudflare'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    final callsBefore = repo.homeCalls;
+
+    await t.tap(find.text('Solve Cloudflare'));
+    await t.pumpAndSettle();
+
+    expect(solvedUrl, 'https://www.webnovel.com/stories/novel');
+    expect(repo.homeCalls, greaterThan(callsBefore));
+    expect(NovelCloudflare.pendingUrl, isNull);
+  });
+
+  testWidgets(
+      'a geo-blocked LNReader source surfaces region-block message instead of silent empty state',
+      (t) async {
+    NovelCloudflare.needsGeoBlock('https://geo.example/stories');
+
+    await t.pumpWidget(harness(
+      const BrowseSourceScreen(sourceId: 'lnr:geo', title: 'GeoSource'),
+    ));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('region/IP'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets(
+      'an ISP/network-blocked LNReader source surfaces DNS/domain/VPN hint',
+      (t) async {
+    NovelCloudflare.needsNetworkNote('https://isp.example/stories');
+
+    await t.pumpWidget(harness(
+      const BrowseSourceScreen(sourceId: 'lnr:isp', title: 'IspSource'),
+    ));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('Settings → DNS'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

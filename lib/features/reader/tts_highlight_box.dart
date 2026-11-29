@@ -319,12 +319,13 @@ class TtsHighlightText extends StatelessWidget {
   /// Upper character offset within this span up to which text has already been read.
   final int? pastEnd;
 
-  static const double cornerRadius = 8;
+  static const double cornerRadius = 0;
 
-  /// Breathing room around the glyphs, so the box does not sit on the
-  /// descenders and look like it is clipping them.
-  static const double padHorizontal = 6;
-  static const double padVertical = 3;
+  /// Tight horizontal/vertical inset around the glyphs so each highlighted line
+  /// and word renders as a crisp, square-edged band without bloated side pills
+  /// or bleeding onto adjacent lines and words.
+  static const double padHorizontal = 2;
+  static const double padVertical = 1.5;
 
   /// Above this the page counts as light. Same threshold the reader uses for
   /// its own background dimming, so the two agree on what "light" means.
@@ -550,26 +551,34 @@ class _HighlightBoxPainter extends CustomPainter {
     } else {
       final paint = Paint()..color = fill;
       for (final box in boxes) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            box,
-            const Radius.circular(TtsHighlightText.cornerRadius),
-          ),
-          paint,
-        );
+        if (TtsHighlightText.cornerRadius <= 0) {
+          canvas.drawRect(box, paint);
+        } else {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              box,
+              const Radius.circular(TtsHighlightText.cornerRadius),
+            ),
+            paint,
+          );
+        }
       }
       if (wordBoxes != null && wordBoxes!.isNotEmpty) {
         final wordFillAlpha = boxes.isEmpty ? 0.30 : 0.35;
         final wordPaint = Paint()
           ..color = (accentColor ?? fill).withValues(alpha: wordFillAlpha);
         for (final wb in wordBoxes!) {
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              wb,
-              const Radius.circular(TtsHighlightText.cornerRadius),
-            ),
-            wordPaint,
-          );
+          if (TtsHighlightText.cornerRadius <= 0) {
+            canvas.drawRect(wb, wordPaint);
+          } else {
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                wb,
+                const Radius.circular(TtsHighlightText.cornerRadius),
+              ),
+              wordPaint,
+            );
+          }
         }
       }
     }

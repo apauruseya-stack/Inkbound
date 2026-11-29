@@ -17,7 +17,6 @@ import 'package:watch_app/core/download/download_prefs.dart';
 import 'package:watch_app/core/mode/content_mode.dart';
 import 'package:watch_app/core/mode/content_mode_cubit.dart';
 import 'package:watch_app/core/models/home_section.dart';
-import 'package:watch_app/core/models/media_detail.dart';
 import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/playback/list_status_store.dart';
@@ -604,7 +603,7 @@ void main() {
 
       sl.registerSingleton<AppMode>(const AppMode(isTv: false));
 
-      final items = List.generate(
+      final fireItems = List.generate(
         5,
         (i) => MediaItem(
           id: 'novel-$i',
@@ -612,12 +611,22 @@ void main() {
           url: 'https://example.com/novel-$i',
           sourceId: 'lnr:novelfire',
           type: ProviderType.novel,
-          score: 92 - i * 3,
-          genres: i == 0 ? const ['Fantasy', 'Action'] : const ['Fantasy'],
-          status: i == 1 ? MediaStatus.completed : MediaStatus.ongoing,
         ),
       );
-      final seededRepo = _PopulatedSourceRepo(items);
+      final royalItems = List.generate(
+        4,
+        (i) => MediaItem(
+          id: 'royal-$i',
+          title: 'Royal Tale $i',
+          url: 'https://example.com/royal-$i',
+          sourceId: 'lnr:royalroad',
+          type: ProviderType.novel,
+        ),
+      );
+      final seededRepo = _PopulatedSourceRepo([
+        HomeSection(title: 'NovelFire', items: fireItems),
+        HomeSection(title: 'RoyalRoad', items: royalItems),
+      ]);
       await sl.unregister<SourceRepository>();
       await sl.unregister<CatalogueRepository>();
       await sl.unregister<HomeCubit>();
@@ -630,26 +639,36 @@ void main() {
 
       expect(find.byType(AuraGlassHeader), findsOneWidget);
       expect(find.text('Inkbound'), findsOneWidget);
-      expect(find.text('For You'), findsOneWidget);
-      expect(find.text('Top Rated'), findsOneWidget);
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('Top Rated'), findsNothing);
+      expect(find.text('Fantasy'), findsNothing);
+      expect(find.text('Action'), findsNothing);
+      expect(find.text('Completed'), findsNothing);
       expect(find.byType(AuraHeroSpotlight), findsOneWidget);
       expect(find.byType(AuraRankedCard), findsWidgets);
       expect(find.byType(AuraPosterCard), findsWidgets);
       expect(find.byKey(const ValueKey('home_lists_hub_card')), findsNothing);
       expect(find.byKey(const ValueKey('home_genres_card')), findsNothing);
 
-      // Scroll only the horizontal filter strip so 'Completed' stays below
-      // the sticky AuraGlassHeader, then tap it to verify live filtering.
+      // Scroll the horizontal filter strip on narrow 320dp so 'RoyalRoad' is
+      // visible below the header, tap it to verify live source filtering, then
+      // reset back to 'All'.
       final filterStrip = find.ancestor(
-        of: find.text('For You'),
+        of: find.text('All'),
         matching: find.byType(SingleChildScrollView),
       );
-      await tester.drag(filterStrip, const Offset(-500, 0));
+      await tester.drag(filterStrip, const Offset(-300, 0));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Completed'));
+      await tester.tap(find.text('RoyalRoad').first);
       await tester.pumpAndSettle();
-      expect(find.text('Chronicle 1'), findsWidgets);
+      expect(find.text('Royal Tale 0'), findsWidgets);
       expect(find.text('Chronicle 0'), findsNothing);
+
+      await tester.drag(filterStrip, const Offset(300, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chronicle 0'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );
@@ -668,17 +687,12 @@ class _FiltersRepo implements MetadataRepository {
 }
 
 class _PopulatedSourceRepo extends _FakeSourceRepository {
-  _PopulatedSourceRepo(this._items);
-  final List<MediaItem> _items;
+  _PopulatedSourceRepo(this._sections);
+  final List<HomeSection> _sections;
 
   @override
   Future<List<HomeSection>> home({
     String category = 'sub',
     String? sourceId,
-  }) async => [
-    HomeSection(
-      title: 'Popular Novels',
-      items: _items,
-    ),
-  ];
+  }) async => _sections;
 }

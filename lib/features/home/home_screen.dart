@@ -132,14 +132,7 @@ class _HomeViewState extends State<_HomeView>
   bool _heroPrewarmed = false;
   bool _resumePrewarmed = false;
 
-  static const _auraFilters = [
-    'For You',
-    'Top Rated',
-    'Fantasy',
-    'Action',
-    'Completed',
-  ];
-  String _activeFilter = 'For You';
+  String? _selectedSectionTitle;
   bool _scrolled = false;
 
   // ── Logo-strike mode transition ──────────────────────────────────────────
@@ -1918,57 +1911,80 @@ class _HomeViewState extends State<_HomeView>
     return 'GOOD EVENING';
   }
 
-  bool _matchesAuraFilter(MediaItem item) {
-    switch (_activeFilter) {
-      case 'Top Rated':
-        return (item.score ?? 85) >= 85;
-      case 'Fantasy':
-        return item.genres.isEmpty ||
-            item.genres.any(
-              (g) =>
-                  g.toLowerCase().contains('fantasy') ||
-                  g.toLowerCase().contains('magic') ||
-                  g.toLowerCase().contains('isekai'),
-            );
-      case 'Action':
-        return item.genres.isEmpty ||
-            item.genres.any(
-              (g) =>
-                  g.toLowerCase().contains('action') ||
-                  g.toLowerCase().contains('progression') ||
-                  g.toLowerCase().contains('xianxia') ||
-                  g.toLowerCase().contains('system'),
-            );
-      case 'Completed':
-        return item.status == MediaStatus.completed;
-      default:
-        return true;
-    }
+  String? _activeSectionFilter(List<HomeSection> sections) {
+    final selected = _selectedSectionTitle;
+    if (selected == null) return null;
+    return sections.any((s) => s.title == selected) ? selected : null;
   }
 
-  List<MediaItem> _filterAndDedupe(List<MediaItem> items, MediaItem? hero) {
-    var out = _activeFilter == 'For You'
-        ? items
-        : items.where(_matchesAuraFilter).toList();
-    if (_activeFilter == 'Top Rated') {
-      out = List<MediaItem>.of(out)
-        ..sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
-    }
-    if (out.isEmpty) out = items;
-    if (hero != null && out.length > 2) {
+  List<MediaItem> _dedupeAgainstHero(List<MediaItem> items, MediaItem? hero) {
+    if (hero != null && items.length > 2) {
       final heroKey = hero.title.trim().toLowerCase();
-      final deduped = out
+      final deduped = items
           .where((it) => it.title.trim().toLowerCase() != heroKey)
           .toList();
       if (deduped.length >= 2) return deduped;
     }
-    return out;
+    return items;
   }
 
   List<MediaItem> _auraTopRankedItems(HomeState state, MediaItem? hero) {
-    final all = _getTopRankedItems(state);
-    final filtered = _filterAndDedupe(all, hero);
-    return filtered.take(10).toList();
+    final sections = state.sections ?? const <HomeSection>[];
+    final selected = _activeSectionFilter(sections);
+    final List<MediaItem> all;
+    if (selected != null) {
+      final seen = <String>{};
+      all = [
+        for (final s in sections)
+          if (s.title == selected)
+            for (final item in s.items)
+              if (seen.add(item.title.trim().toLowerCase())) item,
+      ];
+    } else {
+      all = _getTopRankedItems(state);
+    }
+    return _dedupeAgainstHero(all, hero).take(10).toList();
+  }
+
+  List<MediaItem> _auraSpotlightItems(HomeState state) {
+    final sections = state.sections ?? const <HomeSection>[];
+    if (sections.isEmpty) return const [];
+    final selected = _activeSectionFilter(sections);
+    final seen = <String>{};
+    final out = <MediaItem>[];
+
+    void collect(Iterable<MediaItem> source) {
+      for (final item in source) {
+        final key = item.title.trim().toLowerCase();
+        if (seen.add(key)) {
+          out.add(item);
+          if (out.length >= AuraHeroSpotlight.maxSpotlights) return;
+        }
+      }
+    }
+
+    if (selected != null) {
+      for (final s in sections) {
+        if (s.title == selected) collect(s.items);
+      }
+    } else {
+      collect(state.heroItems);
+      if (out.length < AuraHeroSpotlight.maxSpotlights) {
+        for (final s in sections) {
+          if (out.length >= AuraHeroSpotlight.maxSpotlights) break;
+          collect(s.items);
+        }
+      }
+    }
+    return out;
+  }
+
+  Future<String?> _auraSpotlightSynopsis(MediaItem item) async {
+    final key = '${item.sourceId}:${item.id}';
+    final cached = _heroSynopsisCache[key];
+    if (cached != null && cached.isNotEmpty) return cached;
+    await _heroMeta(item);
+    return _heroSynopsisCache[key];
   }
 
   ReadEntry? _latestNovelRead() {
@@ -2055,32 +2071,55 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
-  Widget _auraFilterStrip() => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: SizedBox(
-      height: 38,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(right: 8),
-              child: HomeSourceSwitcherSlot(),
-            ),
-            for (final f in _auraFilters) _auraFilterPill(f),
-          ],
+  Widget _auraFilterStrip(List<HomeSection> sections) {
+    final showSourcePills = sections.length > 1;
+    final showSwitcher = !ZModePrefs.enabled;
+    if (!showSourcePills && !showSwitcher) {
+      return const SizedBox.shrink();
+    }
+    final active = _activeSectionFilter(sections);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SizedBox(
+        height: 38,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              if (showSwitcher)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: HomeSourceSwitcherSlot(),
+                ),
+              if (showSourcePills) ...[
+                _auraFilterPill('All', active: active == null, value: null),
+                for (final s in sections)
+                  _auraFilterPill(
+                    s.title,
+                    active: active == s.title,
+                    value: s.title,
+                  ),
+              ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _auraFilterPill(String label) {
-    final active = _activeFilter == label;
+  Widget _auraFilterPill(
+    String label, {
+    required bool active,
+    required String? value,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
-        onTap: () => setState(() => _activeFilter = label),
+        onTap: () => setState(() {
+          _selectedSectionTitle =
+              (value != null && _selectedSectionTitle == value) ? null : value;
+        }),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -2152,9 +2191,13 @@ class _HomeViewState extends State<_HomeView>
     );
   }
 
-  Widget _auraRowSliver(HomeRow row, MediaItem? hero) => switch (row) {
+  Widget _auraRowSliver(
+    HomeRow row,
+    MediaItem? hero,
+    String? selectedSection,
+  ) => switch (row) {
     LocalContinueHomeRow() =>
-      _novelReadCount() > 1
+      selectedSection == null && _novelReadCount() > 1
           ? ContinueSection(
               onResume: _resume,
               onLongPress: _showContinueInfo,
@@ -2163,12 +2206,17 @@ class _HomeViewState extends State<_HomeView>
               onLongPressReading: _showContinueReadingInfo,
             )
           : const SliverToBoxAdapter(child: SizedBox.shrink()),
-    ProviderHomeRow(:final section) => _auraSectionSliver(section, hero),
-    _ => _homeRowSliver(row),
+    ProviderHomeRow(:final section) =>
+      (selectedSection != null && section.title != selectedSection)
+          ? const SliverToBoxAdapter(child: SizedBox.shrink())
+          : _auraSectionSliver(section, hero),
+    _ => selectedSection == null
+        ? _homeRowSliver(row)
+        : const SliverToBoxAdapter(child: SizedBox.shrink()),
   };
 
   Widget _auraSectionSliver(HomeSection section, MediaItem? hero) {
-    final items = _filterAndDedupe(section.items, hero);
+    final items = _dedupeAgainstHero(section.items, hero);
     if (items.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
@@ -2242,6 +2290,7 @@ class _HomeViewState extends State<_HomeView>
         _metaCache.clear();
         _heroSynopsisCache.clear();
         _heroPrewarmed = false;
+        _selectedSectionTitle = null;
         context.read<HomeCubit>().load(reset: true);
       },
       child: Scaffold(
@@ -2292,15 +2341,18 @@ class _HomeViewState extends State<_HomeView>
                     final noSourceForMode =
                         sl.isRegistered<LnReaderManager>() &&
                         sl<LnReaderManager>().installedSources.isEmpty;
-                    final heroItems = state.heroItems;
+                    final selectedSection = _activeSectionFilter(sections);
+                    final visibleSections = selectedSection == null
+                        ? sections
+                        : sections
+                              .where((s) => s.title == selectedSection)
+                              .toList();
+                    final spotlights = noSourceForMode
+                        ? const <MediaItem>[]
+                        : _auraSpotlightItems(state);
                     final MediaItem? hero =
-                        (heroItems.isNotEmpty && !noSourceForMode)
-                        ? heroItems.firstWhere(
-                            _matchesAuraFilter,
-                            orElse: () => heroItems.first,
-                          )
-                        : null;
-                    if (hero != null) _prewarmHeroMeta(heroItems);
+                        spotlights.isNotEmpty ? spotlights.first : null;
+                    if (hero != null) _prewarmHeroMeta(spotlights);
                     final ranked = (!showSkeletons && !noSourceForMode && !loadedEmpty)
                         ? _auraTopRankedItems(state, hero)
                         : const <MediaItem>[];
@@ -2316,36 +2368,34 @@ class _HomeViewState extends State<_HomeView>
                           ),
                         ),
                         if (!noSourceForMode)
-                          SliverToBoxAdapter(child: _auraFilterStrip()),
+                          SliverToBoxAdapter(child: _auraFilterStrip(sections)),
                         if (!noSourceForMode) _auraNowReadingSliver(),
-                        if (hero != null)
+                        if (spotlights.isNotEmpty)
                           SliverToBoxAdapter(
-                            child: FutureBuilder<HeroMeta?>(
-                              future: _heroMeta(hero),
-                              builder: (context, snap) {
-                                final key = '${hero.sourceId}:${hero.id}';
-                                return AuraHeroSpotlight(
-                                  item: hero,
-                                  inList: _myList.contains(hero),
-                                  synopsis: _heroSynopsisCache[key],
-                                  onRead: () => _openDetail(hero),
-                                  onToggleList: () => showListStatusSheet(
-                                    context,
-                                    item: hero,
-                                    onChanged: () {
-                                      if (mounted) setState(() {});
-                                    },
-                                  ),
-                                );
-                              },
+                            child: AuraHeroSpotlight(
+                              items: spotlights,
+                              isItemInList: _myList.contains,
+                              synopsisFor: (item) =>
+                                  _heroSynopsisCache['${item.sourceId}:${item.id}'],
+                              loadSynopsis: _auraSpotlightSynopsis,
+                              onReadItem: _openDetail,
+                              onToggleItem: (item) => showListStatusSheet(
+                                context,
+                                item: item,
+                                onChanged: () {
+                                  if (mounted) setState(() {});
+                                },
+                              ),
                             ),
                           ),
                         if (ranked.length >= 3) _auraTopRankedSliver(ranked),
                         if (!showSkeletons && !noSourceForMode)
                           if (state.rows case final rows?)
-                            ...rows.map((r) => _auraRowSliver(r, hero))
+                            ...rows.map(
+                              (r) => _auraRowSliver(r, hero, selectedSection),
+                            )
                           else
-                            ...sections.map(
+                            ...visibleSections.map(
                               (s) => _auraSectionSliver(s, hero),
                             ),
                         if (showSkeletons && !noSourceForMode)

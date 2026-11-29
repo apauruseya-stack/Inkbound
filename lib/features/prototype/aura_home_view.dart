@@ -222,18 +222,45 @@ class _AuraHomeViewState extends State<AuraHomeView> {
     return out.isNotEmpty ? out : sections;
   }
 
-  MediaItem _pickHero(HomeState? state, List<HomeSection> sections) {
+  List<MediaItem> _pickSpotlights(
+    HomeState? state,
+    List<HomeSection> sections,
+  ) {
+    final seen = <String>{};
+    final out = <MediaItem>[];
+
+    void collect(Iterable<MediaItem> source, {required bool filter}) {
+      for (final item in source) {
+        if (filter && !_matchesFilter(item)) continue;
+        final key = item.title.trim().toLowerCase();
+        if (seen.add(key)) {
+          out.add(item);
+          if (out.length >= AuraHeroSpotlight.maxSpotlights) return;
+        }
+      }
+    }
+
     final heroes = state?.heroItems ?? const <MediaItem>[];
-    if (heroes.isNotEmpty) {
-      return heroes.firstWhere(
-        _matchesFilter,
-        orElse: () => heroes.first,
-      );
+    collect(heroes, filter: true);
+    if (out.length < AuraHeroSpotlight.maxSpotlights) {
+      for (final s in sections) {
+        if (out.length >= AuraHeroSpotlight.maxSpotlights) break;
+        collect(s.items, filter: true);
+      }
     }
-    for (final s in sections) {
-      if (s.items.isNotEmpty) return s.items.first;
+    if (out.isEmpty) {
+      collect(heroes, filter: false);
+      if (out.length < AuraHeroSpotlight.maxSpotlights) {
+        for (final s in sections) {
+          if (out.length >= AuraHeroSpotlight.maxSpotlights) break;
+          collect(s.items, filter: false);
+        }
+      }
     }
-    return AuraShowcaseData.curatedNovels.first;
+    if (out.isEmpty) {
+      out.addAll(AuraShowcaseData.curatedNovels);
+    }
+    return out;
   }
 
   List<MediaItem> _pickTopRanked(
@@ -322,7 +349,8 @@ class _AuraHomeViewState extends State<AuraHomeView> {
   Widget _buildContent(BuildContext context, HomeState? homeState) {
     final rawSections = _effectiveSections(homeState);
     final sections = _filteredSections(rawSections);
-    final hero = _pickHero(homeState, sections);
+    final spotlights = _pickSpotlights(homeState, sections);
+    final hero = spotlights.first;
     final ranked = _pickTopRanked(homeState, sections, hero);
     final loadingLive =
         homeState != null &&
@@ -488,10 +516,10 @@ class _AuraHomeViewState extends State<AuraHomeView> {
                 // ── Editorial Hero Spotlight ───────────────────────────────
                 SliverToBoxAdapter(
                   child: AuraHeroSpotlight(
-                    item: hero,
-                    inList: _isInMyList(hero),
-                    onRead: () => _openDetail(hero),
-                    onToggleList: () => _toggleBookmark(hero),
+                    items: spotlights,
+                    isItemInList: _isInMyList,
+                    onReadItem: _openDetail,
+                    onToggleItem: _toggleBookmark,
                   ),
                 ),
 

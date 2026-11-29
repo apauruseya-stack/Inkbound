@@ -171,7 +171,7 @@ class LnReaderProvider implements BaseProvider, ReadingProvider {
       url: url,
       description: j['summary'] as String?,
       status: _statusFromString(j['status'] as String?),
-      genres: j['genres'] is List ? List<String>.from(j['genres'] as List) : const [],
+      genres: _genresFromNovel(j['genres']),
       // MediaDetail has no dedicated author field — fold it into studios,
       // the same slot MihonProvider's mapping uses for SManga's author/artist.
       studios: [
@@ -377,4 +377,26 @@ MediaStatus _statusFromString(String? s) {
     default:
       return MediaStatus.unknown;
   }
+}
+
+/// Parses `parseNovel`'s `genres` field into trimmed, non-empty tags.
+/// LNReader plugins vary here: some return a `List`, while others (including
+/// Webnovel) return a comma-separated `String`.
+@visibleForTesting
+List<String> parseLnReaderGenres(Object? raw) => _genresFromNovel(raw);
+
+List<String> _genresFromNovel(Object? raw) {
+  if (raw is List) {
+    return [
+      for (final g in raw)
+        if (g is String && g.trim().isNotEmpty) g.trim(),
+    ];
+  }
+  if (raw is String) {
+    return [
+      for (final part in raw.split(','))
+        if (part.trim().isNotEmpty) part.trim(),
+    ];
+  }
+  return const [];
 }

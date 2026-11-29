@@ -1,5 +1,6 @@
 package com.apauruseya7866er.inkbound
 
+import com.apauruseya7866er.inkbound.cloudstream.Doh
 import com.apauruseya7866er.inkbound.cloudstream.WebkitCookieJar
 import com.lagradost.cloudstream3.CloudStreamApp
 import eu.kanade.tachiyomi.network.AndroidCookieJar
@@ -8,6 +9,8 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.CloudflareRequiredException
 import eu.kanade.tachiyomi.network.interceptor.FlareSolverrClient
+import java.io.IOException
+import java.net.MalformedURLException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,45 +58,55 @@ object NovelHttp {
      */
     @Volatile
     var appContext: android.content.Context? = null
-    // Built on first use, not at app boot — stays dormant unless a novel
-    // source actually needs it.
-    private val client: OkHttpClient by lazy {
+
+    @Volatile
+    private var explicitDnsChoice: Int? = null
+
+    private val clientLock = Any()
+    private var primaryClient: OkHttpClient? = null
+    private var dpiFallbackClient: OkHttpClient? = null
+    private var builtDnsChoice: Int = Int.MIN_VALUE
+
+    /** Updates the in-app DoH provider and drops cached clients so the next
+     *  request rebuilds immediately with the new DNS choice. */
+    fun setDns(choice: Int) {
+        synchronized(clientLock) {
+            explicitDnsChoice = choice
+            primaryClient = null
+            dpiFallbackClient = null
+        }
+    }
+
+    private fun currentDnsChoice(context: android.content.Context?): Int =
+        explicitDnsChoice ?: context?.let { Doh.choice(it) } ?: Doh.OFF
+
+    private fun buildClient(
+        context: android.content.Context?,
+        dnsChoice: Int,
+        fallbackDpi: Boolean,
+    ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
-            // One jar, backed by the WebView CookieManager — the same one the
-            // CloudStream (WebkitCookieJar) and Mihon (AndroidCookieJar) lanes
-            // use. This lane previously kept its own in-memory store and MERGED
-            // the WebView's cookies into it per request, deciding a shared name
-            // by comparing a response timestamp against a WebView-visit stamp.
-            // That merge is the likeliest reason a solve stopped working: the
-            // two copies are already in one jar now, so there is nothing left
-            // to arbitrate and no way for a stale copy to shadow a fresh one.
             .cookieJar(WebkitCookieJar())
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.SECONDS)
+            // Keep connectTimeout bounded to 10s so a blackholed ISP SNI/IP
+            // drop leaves enough budget inside LnReaderRuntime's 30s call cap
+            // for the DoH + TLS ClientHello fragmentation fallback to succeed.
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(28, TimeUnit.SECONDS)
 
-        // Solve Cloudflare on this lane the way the Mihon lane does, instead of
-        // only when the user notices an empty list and taps Solve. The
-        // interceptor is where three things this lane needs are already right:
-        //
-        //  - It only fires on a real challenge: 403/503 from a server whose
-        //    header names Cloudflare, so an ordinary site 403 is never mistaken.
-        //  - createWebView() solves under the UA of the request that hit the
-        //    challenge. Because [request] below rewrites User-Agent to
-        //    [deviceUserAgent] BEFORE OkHttp runs, that is the same UA the
-        //    replay sends — so the cf_clearance is not minted for a UA we never
-        //    present. It also forwards the request's own headers, filtered by
-        //    Chromium's IsRequestHeaderSafe.
-        //  - It deletes any existing cf_clearance first and only counts a
-        //    DIFFERENT one as success, so a stale cookie can't report a solve
-        //    that never happened.
-        //
-        // Without a Context (unit tests, very early boot) this is skipped and
-        // the lane behaves as it did before: plain fetch, Dart surfaces the
-        // challenge and offers the visible solve.
-        val context = appContext ?: CloudStreamApp.getContext()
+        val effectiveDns = if (fallbackDpi && dnsChoice == Doh.OFF) {
+            Doh.CLOUDFLARE
+        } else {
+            dnsChoice
+        }
+        Doh.apply(builder, effectiveDns, autoFallback = true)
+
+        if (fallbackDpi) {
+            builder.socketFactory(DpiBypassSocketFactory())
+        }
+
         if (context != null) {
             FlareSolverrConfig.load(context)
             builder.addInterceptor(
@@ -101,14 +114,29 @@ object NovelHttp {
                     context,
                     AndroidCookieJar(),
                     { NetworkHelper.defaultUserAgentProvider() },
-                    // Same proxy instance as the Mihon lane, so a session, a UA
-                    // pin or a "the WebView can't clear this host" note learned
-                    // on one lane applies to the other.
                     FlareSolverrClient.shared(),
                 )
             )
         }
-        builder.build()
+        return builder.build()
+    }
+
+    private fun getClient(fallbackDpi: Boolean): OkHttpClient {
+        val context = appContext ?: CloudStreamApp.getContext()
+        val choice = currentDnsChoice(context)
+        synchronized(clientLock) {
+            if (choice != builtDnsChoice) {
+                primaryClient = null
+                dpiFallbackClient = null
+                builtDnsChoice = choice
+            }
+            if (fallbackDpi) {
+                return dpiFallbackClient ?: buildClient(context, choice, fallbackDpi = true)
+                    .also { dpiFallbackClient = it }
+            }
+            return primaryClient ?: buildClient(context, choice, fallbackDpi = false)
+                .also { primaryClient = it }
+        }
     }
 
     /** What a novel fetch answers with. Response headers are carried because
@@ -124,26 +152,58 @@ object NovelHttp {
          *  mint the cf_clearance that the shared WebView jar then carries, and
          *  the source stays blocked forever. */
         val cloudflare: Boolean,
+        /** The host returned a regional/IP block (HTTP 451 or Cloudflare
+         *  Error 1009/1020) that a WebView challenge solve cannot clear. */
+        val geoBlocked: Boolean = false,
     )
 
+    internal fun isCloudflareGeoBlock(
+        status: Int,
+        headers: okhttp3.Headers,
+        body: String,
+    ): Boolean {
+        if (status == 451) return true
+        if (status != 403) return false
+        val lower = body.lowercase()
+        val server = headers["server"]?.lowercase().orEmpty()
+        if (!server.contains("cloudflare") && !lower.contains("cloudflare")) return false
+        return lower.contains("error 1009") ||
+            lower.contains("error 1020") ||
+            lower.contains("banned the country or region") ||
+            lower.contains("sorry, you have been blocked") ||
+            lower.contains("you are unable to access") ||
+            (lower.contains("access denied") && lower.contains("cf-error-code"))
+    }
+
     /** `cf-mitigated: challenge` is Cloudflare saying so outright; 403/503 from
-     *  a cloudflare server is the older signal. The cloudflare server header is
-     *  required either way, so a plain 403 from the site is never mistaken. */
-    private fun looksLikeChallenge(status: Int, headers: okhttp3.Headers): Boolean {
+     *  a cloudflare server is the older signal — except when the body is a
+     *  permanent country/IP ban (Error 1009/1020), which no challenge solve can
+     *  clear. */
+    internal fun looksLikeChallenge(
+        status: Int,
+        headers: okhttp3.Headers,
+        body: String = "",
+    ): Boolean {
+        if (isCloudflareGeoBlock(status, headers, body)) return false
+        if (headers["cf-mitigated"]?.lowercase() == "challenge") return true
         val server = headers["server"]?.lowercase().orEmpty()
         if (!server.contains("cloudflare")) return false
-        if (headers["cf-mitigated"]?.lowercase() == "challenge") return true
         return status == 403 || status == 503
     }
 
 
-    /** Runs the call off the calling thread. */
-    suspend fun request(
+    /** Builds the OkHttp [Request], filling in [deviceUserAgent] only when the
+     *  caller did not supply a non-blank `User-Agent` header. Plugins like
+     *  WebNovel explicitly send a desktop Windows UA so `www.webnovel.com`
+     *  does not redirect to `m.webnovel.com/category`; Dart omits the generic
+     *  fallback UA on Android so explicit plugin UAs are never clobbered. */
+    internal fun buildNovelRequest(
         url: String,
         method: String,
         headers: Map<String, String>,
         body: String?,
-    ): Response = withContext(Dispatchers.IO) {
+        deviceUserAgent: String? = this.deviceUserAgent,
+    ): Request {
         val verb = method.uppercase()
         val reqBody = when {
             body != null -> body.toRequestBody(null)
@@ -153,33 +213,56 @@ object NovelHttp {
         }
         val requestBuilder = Request.Builder().url(url).method(verb, reqBody)
         headers.forEach { (k, v) -> requestBuilder.header(k, v) }
-        // Override the caller's UA with the device's own, so it matches the TLS
-        // stack this client rides. A plugin that deliberately sets its own UA is
-        // left alone — only the generic default is replaced.
         deviceUserAgent?.let { ua ->
             val sent = headers.entries
                 .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-            if (sent == null || sent.contains("Windows NT")) {
+            if (sent.isNullOrBlank()) {
                 requestBuilder.header("User-Agent", ua)
+            }
+        }
+        return requestBuilder.build()
+    }
+
+    private fun executeCall(client: OkHttpClient, builtRequest: Request): Response {
+        client.newCall(builtRequest).execute().use { response ->
+            val respBody = response.body?.string() ?: ""
+            // A header can legitimately repeat (Set-Cookie); join the way HTTP
+            // itself does so nothing is silently dropped.
+            val respHeaders = response.headers.names().associateWith { name ->
+                response.headers.values(name).joinToString(", ")
+            }
+            val geo = isCloudflareGeoBlock(response.code, response.headers, respBody)
+            val cf = !geo && looksLikeChallenge(response.code, response.headers, respBody)
+            return Response(
+                status = response.code,
+                body = respBody,
+                url = response.request.url.toString(),
+                headers = respHeaders,
+                cloudflare = cf,
+                geoBlocked = geo,
+            )
+        }
+    }
+
+    /** Runs the call off the calling thread. */
+    suspend fun request(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String?,
+        forceDpiBypass: Boolean = false,
+    ): Response = withContext(Dispatchers.IO) {
+        val builtRequest = buildNovelRequest(url, method, headers, body)
+        if (forceDpiBypass) {
+            return@withContext try {
+                executeCall(getClient(fallbackDpi = true), builtRequest)
+            } catch (cf: CloudflareRequiredException) {
+                Response(403, "", cf.url, emptyMap(), cloudflare = true, geoBlocked = false)
             }
         }
 
         try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
-                val respBody = response.body?.string() ?: ""
-                // A header can legitimately repeat (Set-Cookie); join the way HTTP
-                // itself does so nothing is silently dropped.
-                val respHeaders = response.headers.names().associateWith { name ->
-                    response.headers.values(name).joinToString(", ")
-                }
-                Response(
-                    response.code,
-                    respBody,
-                    response.request.url.toString(),
-                    respHeaders,
-                    looksLikeChallenge(response.code, response.headers),
-                )
-            }
+            executeCall(getClient(fallbackDpi = false), builtRequest)
         } catch (e: CloudflareRequiredException) {
             // The interceptor's headless WebView could not clear an interactive
             // challenge. Reported as a 403 with cloudflare=true rather than a
@@ -187,7 +270,17 @@ object NovelHttp {
             // JavaScript and swallows its own failures anyway) and Dart latches
             // NovelCloudflare, which is what makes the visible
             // SourceWebViewActivity solve get offered.
-            Response(403, "", e.url, emptyMap(), cloudflare = true)
+            Response(403, "", e.url, emptyMap(), cloudflare = true, geoBlocked = false)
+        } catch (e: MalformedURLException) {
+            throw e
+        } catch (_: IOException) {
+            // Retry once via Cloudflare DoH + TLS ClientHello fragmentation when
+            // ISP DNS poisoning or SNI DPI dropped/timed out the primary path.
+            try {
+                executeCall(getClient(fallbackDpi = true), builtRequest)
+            } catch (cf: CloudflareRequiredException) {
+                Response(403, "", cf.url, emptyMap(), cloudflare = true, geoBlocked = false)
+            }
         }
     }
 }

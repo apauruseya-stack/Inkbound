@@ -55,6 +55,37 @@ globalThis.FormData = __FormData;
 // mid-call; point it at the same bridge.
 if (!globalThis.fetch) globalThis.fetch = function (url, init) { return fetchApi(url, init); };
 
+// Minimal setTimeout/clearTimeout — flutter_js with xhr: false may omit timers,
+// and plugins like Webnovel use `new Promise(t => setTimeout(t, 1500))` for
+// retry backoff. LnReaderRuntime.call() ticks __tickTimers() every loop cycle.
+if (typeof globalThis.setTimeout !== 'function') {
+  globalThis.__timers = {};
+  globalThis.__timerSeq = 0;
+  globalThis.setTimeout = function (fn, ms) {
+    var id = ++globalThis.__timerSeq;
+    globalThis.__timers[id] = {
+      fn: typeof fn === 'function' ? fn : function () {},
+      at: Date.now() + (Number(ms) > 0 ? Number(ms) : 0),
+    };
+    return id;
+  };
+  globalThis.clearTimeout = function (id) {
+    delete globalThis.__timers[id];
+  };
+  globalThis.__tickTimers = function () {
+    var now = Date.now();
+    for (var id in globalThis.__timers) {
+      var t = globalThis.__timers[id];
+      if (t && now >= t.at) {
+        delete globalThis.__timers[id];
+        try { t.fn(); } catch (_) {}
+      }
+    }
+  };
+} else {
+  globalThis.__tickTimers = function () {};
+}
+
 // Minimal Headers — QuickJS ships none either (the runtime is built with
 // xhr: false, which skips flutter_js's fetch polyfill). The mtlnovel family
 // builds its request headers with `new Headers()` on every call, and readfrom

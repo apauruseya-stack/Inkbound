@@ -33,20 +33,31 @@ class CloudflareInterceptor(
 
     override fun shouldIntercept(response: Response): Boolean {
         if (response.request.url.host.contains("anilist.co")) return false
-        if (response.code !in ERROR_CODES || response.header("Server") !in SERVER_CHECK) {
+        if (response.code !in ERROR_CODES) return false
+        val server = response.header("Server")?.lowercase().orEmpty()
+        val isCfServer = server in SERVER_CHECK || server.contains("cloudflare")
+        if (!isCfServer) return false
+        // Not every Cloudflare-served 403 is a solvable challenge — a geo block or
+        // an origin error looks the same from the status line.
+        val rawBody = runCatching { response.peekBody(Long.MAX_VALUE).string() }.getOrDefault("")
+        val lower = rawBody.lowercase()
+        if (lower.contains("error 1009") ||
+            lower.contains("error 1020") ||
+            lower.contains("banned the country or region") ||
+            lower.contains("sorry, you have been blocked") ||
+            lower.contains("you are unable to access")
+        ) {
             return false
         }
-        // Not every Cloudflare-served 403 is a solvable challenge — a geo block or
-        // an origin error looks the same from the status line. Require a marker
-        // from the challenge page so only a real challenge costs a solve; without
-        // this the WebView is paid for on every ordinary 403, and geo blocks
-        // never clear no matter how long we wait.
-        val document = Jsoup.parse(
-            response.peekBody(Long.MAX_VALUE).string(),
-            response.request.url.toString(),
-        )
+        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+            return true
+        }
+        val document = Jsoup.parse(rawBody, response.request.url.toString())
         return document.getElementById("challenge-error-title") != null ||
-            document.getElementById("challenge-error-text") != null
+            document.getElementById("challenge-error-text") != null ||
+            document.getElementById("challenge-stage") != null ||
+            lower.contains("_cf_chl_opt") ||
+            lower.contains("challenge-platform")
     }
 
     override fun intercept(

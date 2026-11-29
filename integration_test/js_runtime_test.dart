@@ -127,6 +127,17 @@ Future<void> main() async {
         ),
       );
     });
+
+    testWidgets('supports setTimeout inside plugin calls', (tester) async {
+      final runtime = LnReaderRuntime(
+        fetch: (url, init) async => throw StateError('fetch should not be called'),
+      );
+      addTearDown(runtime.dispose);
+
+      await runtime.loadPlugin('timer', _timerPlugin);
+      final result = await runtime.call('timer', 'parseNovel', ['/a']);
+      expect(result, {'name': 'Delayed'});
+    });
   });
 }
 
@@ -140,6 +151,17 @@ exports.default = {
     return fetchApi('http://x' + path).then(function (r) { return r.text(); }).then(function (html) {
       var \$ = require('cheerio').load(html);
       return { name: \$('h1').text() };
+    });
+  },
+};
+''';
+
+const _timerPlugin = '''
+exports.default = {
+  name: 'Timer',
+  parseNovel: function (path) {
+    return new Promise(function (resolve) {
+      setTimeout(function () { resolve({ name: 'Delayed' }); }, 50);
     });
   },
 };

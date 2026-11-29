@@ -79,6 +79,31 @@ void main() {
     });
   });
 
+  group('novel alignment (ragged right by default)', () {
+    test('a justified value left by an earlier build is reset once', () async {
+      await ReaderPrefs.init();
+      final box = Hive.box(ReaderPrefs.boxName);
+      // The state a pre-fix build (or a restored backup) leaves behind: the
+      // setting stored as justified, the reset not yet run.
+      await box.delete(ReaderPrefs.raggedRightMigratedKey);
+      await box.put('textAlignJustify', true);
+
+      await ReaderPrefs.init(); // next launch
+
+      expect(ReaderPrefs().textAlignJustify, isFalse);
+      expect(box.get(ReaderPrefs.raggedRightMigratedKey), isTrue);
+    });
+
+    test('after the reset, an explicit choice is respected', () async {
+      await ReaderPrefs.init();
+      await ReaderPrefs().setTextAlignJustify(true);
+
+      await ReaderPrefs.init(); // next launch
+
+      expect(ReaderPrefs().textAlignJustify, isTrue);
+    });
+  });
+
   group('migrate-on-read from legacy keys', () {
     test('readingMode derives from direction until explicitly set', () async {
       await ReaderPrefs.init();

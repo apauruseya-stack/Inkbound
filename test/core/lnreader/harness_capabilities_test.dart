@@ -75,7 +75,8 @@ void main() {
 
   test('browser globals plugins assume are present', () {
     for (final g in const ['TextEncoder', 'TextDecoder', 'FormData', 'Headers',
-                           'fetch', 'Buffer', 'atob', 'btoa', 'URL',
+                           'fetch', 'setTimeout', 'clearTimeout',
+                           'Buffer', 'atob', 'btoa', 'URL',
                            'URLSearchParams']) {
       expect(eval('typeof $g'), 'function', reason: g);
     }

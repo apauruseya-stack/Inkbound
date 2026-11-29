@@ -108,7 +108,7 @@ import '../torrent/torrent_service.dart';
 import '../notify/subscription_store.dart';
 import '../notify/subscription_checker.dart';
 import '../discord/discord_rpc.dart';
-import '../aniyomi/aniyomi_extension_service.dart';
+import '../aniyomi/aniyomi_extension_service.dart' hide githubMirrors;
 import '../aniyomi/aniyomi_provider.dart';
 import '../lnreader/lnreader_extension_service.dart';
 import '../lnreader/seed_repo.dart';
@@ -116,6 +116,7 @@ import '../lnreader/lnreader_manager.dart';
 import '../lnreader/novel_lang_prefs.dart';
 import '../prefs/source_lang_prefs.dart';
 import '../lnreader/lnreader_diagnostics.dart';
+import '../lnreader/lnreader_headers.dart';
 import '../lnreader/lnreader_runtime.dart' show LnReaderHttpResponse;
 import '../mihon/mihon_extension_service.dart';
 import '../mihon/mihon_manager.dart';
@@ -156,30 +157,7 @@ Future<void> runDeferredAppleTvBootTasks() async {
 /// Home must not call into provider JS before this on TV.
 bool tvosProvidersReady = false;
 
-/// Browser-like default headers for LNReader plugin requests — a straight
-/// mirror of LNReader's own `makeInit` (src/plugins/helpers/fetch.ts). Some
-/// novel hosts (e.g. webnovel.com) sit behind Cloudflare bot-fight that 403s
-/// a bare request which doesn't look like a browser; it's a fingerprint check,
-/// not a challenge to solve, so real LNReader passes these headers and works
-/// with no CF solver. Merged UNDER each plugin's own headers so a plugin that
-/// sets its own User-Agent (WebNovel ships a desktop-Chrome UA) still wins.
-/// Pure headers → identical behaviour on Android and iOS, no WebView.
-///
-/// Accept-Encoding is intentionally left out: dart:io already sends `gzip` and
-/// auto-decompresses it, whereas declaring `deflate` here would hand back a
-/// body dart:io won't decode.
-const Map<String, String> _lnreaderBrowserHeaders = {
-  'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  'Accept': '*/*',
-  'Accept-Language': 'en-US,en;q=0.9',
-  'Sec-Fetch-Mode': 'cors',
-  'Connection': 'keep-alive',
-  'Cache-Control': 'max-age=0',
-};
-
-/// Headers alone don't clear webnovel.com's Cloudflare bot-fight — confirmed
+/// Headers alone don't clear Cloudflare bot-fight on native-TLS novel hosts —
 /// on-device, still 403 with the full browser header block above. That gate
 /// is on the TLS/JA3 fingerprint, and dart:io/Dio's doesn't pass it. Android's
 /// native OkHttp (Conscrypt/BoringSSL) has a Chrome-like fingerprint that
@@ -188,6 +166,54 @@ const Map<String, String> _lnreaderBrowserHeaders = {
 /// falling back to Dio. iOS/other platforms never touch this and keep using
 /// Dio as before.
 const MethodChannel _novelHttp = MethodChannel('zangetsu/novel_http');
+
+/// Fetches an LNReader plugin index or JS source via native OkHttp (with in-app
+/// DoH + SNI DPI fallback) first on mobile, trying GitHub mirrors when
+/// `raw.githubusercontent.com` is ISP-blocked before falling back to [dio].
+Future<String> _lnrHttpGet(Dio dio, String url) async {
+  final candidates = <String>[url, ...githubMirrors(url)];
+  Object? lastError;
+  for (final candidate in candidates) {
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final res = await _novelHttp.invokeMapMethod<String, dynamic>(
+          'request',
+          {
+            'url': candidate,
+            'method': 'GET',
+            'headers': const <String, String>{},
+            'body': null,
+          },
+        );
+        if (res != null) {
+          final status = (res['status'] as num?)?.toInt() ?? 0;
+          final body = res['body'] as String? ?? '';
+          if (status >= 200 && status < 300 && body.isNotEmpty) {
+            return body;
+          }
+        }
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    try {
+      final res = await dio.get<String>(
+        candidate,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final body = res.data ?? '';
+      if ((res.statusCode ?? 0) >= 200 &&
+          (res.statusCode ?? 0) < 300 &&
+          body.isNotEmpty) {
+        return body;
+      }
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  if (lastError != null) throw lastError;
+  throw StateError('Failed to fetch $url');
+}
 
 /// One-time app bootstrap: Hive boxes, Dio, the shared provider runtime,
 /// the provider registry (built-in providers seeded from assets + any
@@ -496,16 +522,11 @@ await TorrentPrefs.init();
   // — that only happens lazily the first time a `lnr:` source's data method runs.
   // httpGet/fetch reuse the app's shared `dio` (8s timeout + browser UA already
   // set above) rather than standing up a second HTTP client.
+  late final LnReaderManager lnrManager;
   final lnrService = LnReaderExtensionService(
-    httpGet: (url) async {
-      final res = await dio.get<String>(
-        url,
-        options: Options(responseType: ResponseType.plain),
-      );
-      return res.data ?? '';
-    },
+    httpGet: (url) => _lnrHttpGet(dio, url),
   );
-  final lnrManager = LnReaderManager(
+  lnrManager = LnReaderManager(
     service: lnrService,
     fetch: (url, init) async {
       // Send LNReader's own browser-like header block UNDER the plugin's
@@ -518,15 +539,44 @@ await TorrentPrefs.init();
       final pluginHeaders = init['headers'] is Map
           ? Map<String, dynamic>.from(init['headers'] as Map)
           : const <String, dynamic>{};
-      final mergedHeaders = {..._lnreaderBrowserHeaders, ...pluginHeaders};
+      var dioHeaders = mergeLnReaderHeaders(
+        pluginHeaders,
+        includeDefaultUserAgent: true,
+      );
+      var nativeHeaders = mergeLnReaderHeaders(
+        pluginHeaders,
+        // On Android, omit the fallback desktop UA so NovelHttp injects the
+        // device WebView UA unless the plugin explicitly supplied one (e.g.
+        // WebNovel's desktop UA for www.webnovel.com).
+        includeDefaultUserAgent: !Platform.isAndroid,
+      );
+      var effectiveUrl = url;
+      if (sl.isRegistered<SourceDomainOverrides>()) {
+        final overrides = sl<SourceDomainOverrides>();
+        final entries = lnrService.installed().map(
+          (m) => (site: m.site, overrideUrl: overrides.get('lnr:${m.id}')),
+        );
+        final rewrittenNative = NovelCloudflare.rewriteUrlWithOverrides(
+          url: url,
+          headers: nativeHeaders,
+          entries: entries,
+        );
+        effectiveUrl = rewrittenNative.url;
+        nativeHeaders = rewrittenNative.headers;
+        dioHeaders = NovelCloudflare.rewriteUrlWithOverrides(
+          url: url,
+          headers: dioHeaders,
+          entries: entries,
+        ).headers;
+      }
       final method = (init['method'] as String?)?.toUpperCase() ?? 'GET';
       LnReaderDiag.request(
         label: 'fetch',
-        url: url,
+        url: effectiveUrl,
         method: method,
-        requestHeaders: mergedHeaders.map(
-          (k, v) => MapEntry(k.toString(), v.toString()),
-        ),
+        requestHeaders: (Platform.isAndroid || Platform.isIOS)
+            ? nativeHeaders
+            : dioHeaders,
       );
 
       // Native HTTP first on mobile: headers alone don't get past
@@ -541,11 +591,9 @@ await TorrentPrefs.init();
           final res = await _novelHttp.invokeMapMethod<String, dynamic>(
             'request',
             {
-              'url': url,
+              'url': effectiveUrl,
               'method': method,
-              'headers': mergedHeaders.map(
-                (k, v) => MapEntry(k, v.toString()),
-              ),
+              'headers': nativeHeaders,
               'body': init['body'] is String
                   ? init['body'] as String
                   : init['body']?.toString(),
@@ -556,13 +604,19 @@ await TorrentPrefs.init();
             // thrown: the plugin is JS and swallows its own fetch failures, so
             // an exception never leaves the runtime. HomeCubit reads the latch
             // when a load comes back empty and offers the solver.
-            final challenge = res['cloudflare'] == true;
+            final status = (res['status'] as num?)?.toInt() ?? 0;
+            final respBody = res['body'] as String? ?? '';
+            final finalUrl = res['url'] as String? ?? effectiveUrl;
+            final geoBlocked =
+                res['geoBlocked'] == true ||
+                NovelCloudflare.isGeoBlockedResponse(status, respBody);
+            final challenge = !geoBlocked && res['cloudflare'] == true;
             LnReaderDiag.response(
               label: 'fetch',
-              url: url,
-              status: (res['status'] as num?)?.toInt() ?? 0,
-              finalUrl: res['url'] as String? ?? '',
-              bodyBytes: (res['body'] as String? ?? '').length,
+              url: effectiveUrl,
+              status: status,
+              finalUrl: finalUrl,
+              bodyBytes: respBody.length,
               responseHeaders: res['headers'] is Map
                   ? (res['headers'] as Map).map(
                       (k, v) => MapEntry(k.toString(), v.toString()),
@@ -572,12 +626,14 @@ await TorrentPrefs.init();
               via: 'native',
             );
             if (challenge) {
-              NovelCloudflare.needsSolve(res['url'] as String? ?? url);
+              NovelCloudflare.needsSolve(finalUrl);
+            } else if (geoBlocked) {
+              NovelCloudflare.needsGeoBlock(finalUrl);
             }
             return LnReaderHttpResponse(
-              status: (res['status'] as num?)?.toInt() ?? 0,
-              body: res['body'] as String? ?? '',
-              url: res['url'] as String? ?? url,
+              status: status,
+              body: respBody,
+              url: finalUrl,
               headers: res['headers'] is Map
                   ? (res['headers'] as Map).map(
                       (k, v) => MapEntry(k.toString(), v.toString()),
@@ -590,45 +646,57 @@ await TorrentPrefs.init();
         }
       }
 
-      final res = await dio.request<String>(
-        url,
-        data: init['body'],
-        options: Options(
-          method: method,
-          headers: mergedHeaders,
-          responseType: ResponseType.plain,
-          // fetch() never throws on a non-2xx status — it resolves with the
-          // response so the plugin can inspect it. Without this Dio would
-          // throw on e.g. a 404, which the plugin never gets a chance to see.
-          validateStatus: (_) => true,
-        ),
-      );
-      final body = res.data ?? '';
-      final finalUrl = res.realUri.toString();
-      final responseHeaders = res.headers.map.map(
-        (k, v) => MapEntry(k, v.join(', ')),
-      );
-      LnReaderDiag.response(
-        label: 'fetch',
-        url: url,
-        status: res.statusCode ?? 0,
-        finalUrl: finalUrl,
-        bodyBytes: body.length,
-        responseHeaders: responseHeaders,
-        // The native lane is the one that can see a challenge; this one never
-        // sets the flag, so a challenge answered here still shows up as a bare
-        // status, which is the honest answer rather than a guess.
-        via: 'dio',
-      );
-      return LnReaderHttpResponse(
-        status: res.statusCode ?? 0,
-        body: body,
-        // realUri, not `url`: this is the post-redirect URL, so a login wall or
-        // a challenge redirect is visible rather than hidden behind the
-        // address the plugin asked for.
-        url: finalUrl,
-        headers: responseHeaders,
-      );
+      try {
+        final res = await dio.request<String>(
+          effectiveUrl,
+          data: init['body'],
+          options: Options(
+            method: method,
+            headers: dioHeaders,
+            responseType: ResponseType.plain,
+            // fetch() never throws on a non-2xx status — it resolves with the
+            // response so the plugin can inspect it. Without this Dio would
+            // throw on e.g. a 404, which the plugin never gets a chance to see.
+            validateStatus: (_) => true,
+          ),
+        );
+        final status = res.statusCode ?? 0;
+        final body = res.data ?? '';
+        final finalUrl = res.realUri.toString();
+        final responseHeaders = res.headers.map.map(
+          (k, v) => MapEntry(k, v.join(', ')),
+        );
+        if (NovelCloudflare.isGeoBlockedResponse(status, body)) {
+          NovelCloudflare.needsGeoBlock(finalUrl);
+        } else if (NovelCloudflare.isCfChallengeResponse(
+          status: status,
+          body: body,
+          cfMitigated: res.headers.value('cf-mitigated'),
+        )) {
+          NovelCloudflare.needsSolve(finalUrl);
+        }
+        LnReaderDiag.response(
+          label: 'fetch',
+          url: effectiveUrl,
+          status: status,
+          finalUrl: finalUrl,
+          bodyBytes: body.length,
+          responseHeaders: responseHeaders,
+          via: 'dio',
+        );
+        return LnReaderHttpResponse(
+          status: status,
+          body: body,
+          // realUri, not `url`: this is the post-redirect URL, so a login wall or
+          // a challenge redirect is visible rather than hidden behind the
+          // address the plugin asked for.
+          url: finalUrl,
+          headers: responseHeaders,
+        );
+      } catch (_) {
+        NovelCloudflare.needsNetworkNote(effectiveUrl);
+        rethrow;
+      }
     },
   );
   sl.registerSingleton<LnReaderExtensionService>(lnrService);

@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/lnreader/novel_cloudflare.dart';
 import '../../../core/models/home_section.dart';
 import '../../../core/models/media_item.dart';
 import '../../../core/repository/catalogue_repository.dart';
@@ -87,6 +88,7 @@ class BrowseSourceCubit extends Cubit<BrowseSourceState> {
     try {
       final sections = await _repo.home(sourceId: sourceId).timeout(timeout);
       if (isClosed) return;
+      if (sections.isNotEmpty) NovelCloudflare.clear();
       emit(BrowseSourceState(sections: sections, loading: false));
     } catch (_) {
       if (isClosed) return;

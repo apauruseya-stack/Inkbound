@@ -17,6 +17,32 @@ class ReaderPrefs {
     if (!Hive.isBoxOpen(boxName)) {
       await openBoxSafely(boxName);
     }
+    await _normaliseNovelAlignment();
+  }
+
+  /// Key recording that the ragged-right reset below has already run.
+  ///
+  /// Public only so tests can simulate a build from before the reset.
+  static const String raggedRightMigratedKey = 'novelAlignRaggedRightMigrated';
+
+  /// One-shot: novels open ragged right, whatever an earlier build left behind.
+  ///
+  /// Flutter's [TextAlign.justify] has no hyphenation and no line-breaking
+  /// dictionary, so it pays for a flush right edge with rivers of whitespace
+  /// between words — the one thing that makes prose look broken. Left-aligned
+  /// (ragged right) is what a printed novel does, so it is the default; the
+  /// Alignment option in the reader still turns justification on for anyone who
+  /// wants it.
+  ///
+  /// This clears a justified value once per install, so an upgrade from a build
+  /// (or a restored backup) that carried `true` lands on the expected default.
+  /// It is guarded by [raggedRightMigratedKey] rather than run on every read, so
+  /// a deliberate choice made afterwards survives the next launch.
+  static Future<void> _normaliseNovelAlignment() async {
+    final box = Hive.box(boxName);
+    if (box.get(raggedRightMigratedKey) == true) return;
+    await box.put('textAlignJustify', false);
+    await box.put(raggedRightMigratedKey, true);
   }
 
   Box get _box => Hive.box(boxName);
@@ -340,6 +366,11 @@ class ReaderPrefs {
   Future<void> setFontFamily(String value) => _box.put('fontFamily', value);
 
   /// Whether body text is justified instead of ragged-edge.
+  ///
+  /// OFF by default, and deliberately so: a novel is set ragged right, and
+  /// Flutter's justification (no hyphenation) buys a flush right edge by
+  /// stretching the word spaces, which reads as gaps rather than prose. The
+  /// Alignment control in the reader opts in per user.
   bool get textAlignJustify =>
       _box.get('textAlignJustify', defaultValue: false) as bool;
   Future<void> setTextAlignJustify(bool value) =>

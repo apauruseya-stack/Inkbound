@@ -138,6 +138,7 @@ class LnReaderRuntime {
     final sw = Stopwatch()..start();
     try {
       while (sw.elapsed < const Duration(seconds: 30)) {
+        rt.evaluate('__tickTimers()');
         rt.executePendingJob();
         final drained = rt.evaluate('__drainOutbox()').stringResult;
         for (final req in jsonDecode(drained) as List) {

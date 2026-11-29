@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/di/injector.dart';
+import '../../core/lnreader/novel_cloudflare.dart';
 import '../../core/mihon/mihon_extension_service.dart';
 import '../../core/models/home_section.dart';
 import '../../core/models/media_item.dart';
@@ -204,6 +205,9 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
 
   @override
   void dispose() {
+    if (widget.sourceId.startsWith('lnr:')) {
+      NovelCloudflare.clear();
+    }
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -290,11 +294,17 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
   /// nothing usable can be found — [_canSolveCloudflare] already keeps the
   /// menu entry hidden in the ordinary case there's truly nothing at all.
   Future<void> _solveCloudflare() async {
-    final target = await sl<SourceRepository>().cfSolveTargetFor(
-      widget.sourceId,
-    );
+    final isLnr = widget.sourceId.startsWith('lnr:');
+    final novelPending = isLnr ? NovelCloudflare.pendingUrl : null;
+    final target = (novelPending != null && novelPending.isNotEmpty)
+        ? novelPending
+        : await sl<SourceRepository>().cfSolveTargetFor(widget.sourceId);
     if (target == null || target.isEmpty) return;
     await MihonExtensionService.solveCloudflare(target);
+    if (isLnr) NovelCloudflare.clear();
+    if (mounted) {
+      await context.read<BrowseSourceCubit>().load();
+    }
   }
 
   /// Let the user point this source's site actions at a domain of their own.
@@ -347,7 +357,13 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
     } else {
       await store.clear(widget.sourceId);
     }
-    if (mounted) setState(() {}); // the menu's gating reads _baseUrl
+    if (mounted) {
+      setState(() {}); // the menu's gating reads _baseUrl
+      if (widget.sourceId.startsWith('lnr:')) {
+        NovelCloudflare.clear();
+        unawaited(context.read<BrowseSourceCubit>().load());
+      }
+    }
   }
 
   /// Open the source's own site in the system browser — same launcher +
@@ -591,20 +607,49 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (state.failed || state.sections.isEmpty) {
-                final blocked = CfSolveNeeded.sourceFlagged(widget.sourceId);
-                return EmptyState(
-                  icon: blocked
-                      ? Icons.shield_outlined
-                      : Icons.cloud_off_rounded,
-                  message: state.failed
+                final isLnr = widget.sourceId.startsWith('lnr:');
+                final cfBlocked =
+                    CfSolveNeeded.sourceFlagged(widget.sourceId) ||
+                    (isLnr && NovelCloudflare.pendingUrl != null);
+                final geoBlocked = isLnr && NovelCloudflare.isGeoBlocked;
+                final netBlocked = isLnr && NovelCloudflare.isNetworkBlocked;
+
+                final IconData icon;
+                final String message;
+                if (cfBlocked) {
+                  icon = Icons.shield_outlined;
+                  message = state.failed
                       ? context.l10n.somethingWentWrong
-                      : context.l10n.noTitlesInThisList,
-                  actionLabel: blocked
+                      : context.l10n.noTitlesInThisList;
+                } else if (geoBlocked) {
+                  icon = Icons.public_off_rounded;
+                  message =
+                      'This source blocked access from your current region/IP. '
+                      'Try changing Source domain or using a VPN.';
+                } else if (netBlocked) {
+                  icon = Icons.wifi_off_rounded;
+                  message =
+                      'Could not reach this source (ISP or network block). '
+                      'Try Settings → DNS (Cloudflare), a custom Source domain, or a VPN.';
+                } else {
+                  icon = Icons.cloud_off_rounded;
+                  message = state.failed
+                      ? context.l10n.somethingWentWrong
+                      : context.l10n.noTitlesInThisList;
+                }
+
+                return EmptyState(
+                  icon: icon,
+                  message: message,
+                  actionLabel: cfBlocked
                       ? context.l10n.solveCloudflare
                       : context.l10n.retry,
-                  onAction: blocked
+                  onAction: cfBlocked
                       ? _solveCloudflare
-                      : () => context.read<BrowseSourceCubit>().load(),
+                      : () {
+                          if (isLnr) NovelCloudflare.clear();
+                          context.read<BrowseSourceCubit>().load();
+                        },
                 );
               }
               return ListView.builder(

@@ -8,6 +8,27 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.9 - 2026-11-29
+
+### Novel Sources Behind ISP Blocks, Clearer Block States & Reader Typography
+
+- **Novel sources behind ISP/DPI blocks**:
+  - LNReader plugin fetches now use the native OkHttp lane with the app's in-app DNS-over-HTTPS resolver (the same persisted choice as CloudStream), so blocked or poisoned DNS no longer takes a source down silently.
+  - IPv4 is preferred when a network blackholes IPv6, so a source connects instead of burning a full timeout first.
+  - Plugin index and JS source downloads fall back to GitHub mirrors when `raw.githubusercontent.com` is unreachable.
+- **Block states you can act on**:
+  - A source that returns nothing now distinguishes a solvable **Cloudflare challenge**, a **region/IP ban** (HTTP 451, Cloudflare 1009/1020) and an **ISP/network block**, each with its own icon and hint (solve, change source domain, or use a VPN) instead of a generic "no titles".
+  - **Solve Cloudflare** uses the pending novel-source URL and reloads the browse list as soon as the challenge is cleared.
+  - Per-source custom domains now also rewrite `Referer`/`Origin` for LNReader sources.
+- **Android native requests send the device WebView User-Agent**, while a plugin's own UA (e.g. WebNovel's desktop Chrome UA) still wins when it sets one.
+- **JS harness timers**: `setTimeout`/`clearTimeout` are polyfilled and ticked by the runtime, fixing plugins that use retry backoff.
+- **Reader typography**:
+  - Novels now open **ragged right (left-aligned)** by default; justification remains an opt-in in the reader's Alignment control.
+  - Read-aloud highlight bands are square-edged and tight to the glyphs instead of rounded side pills.
+- **Bedtime read-aloud check now actually holds the page**: at a chapter boundary in the night window, narration waits for "Are you still reading?" instead of turning the page anyway — confirming carries on into the next chapter, and letting the prompt expire stops there.
+- **Home**: Top 10 and the ranked feed follow the selected home section instead of a fixed filter chip row.
+- **Tests**: coverage for LNReader header merging, DoH/DPI fallbacks, novel HTTP, geo/network block classification, empty browse states, and the Aura home widgets.
+
 ## 4.2.8 - 2026-11-28
 
 ### Unified Inkbound Aura UI, Onboarding Auto-Install & Multi-Select Source Priority

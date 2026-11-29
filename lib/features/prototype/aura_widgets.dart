@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -530,27 +531,252 @@ class _AuraNowReadingBentoState extends State<AuraNowReadingBento> {
   }
 }
 
-/// Compact editorial Hero Spotlight — replaces oversized 62%-height video
-/// banners with a sharp magazine feature card showing score, genres, hook,
-/// and instant Read / Bookmark actions.
-class AuraHeroSpotlight extends StatelessWidget {
+/// Compact editorial Hero Spotlight carousel — showcases up to 10 curated
+/// spotlight titles (`#1 SPOTLIGHT` .. `#10 SPOTLIGHT`), auto-rotating cleanly
+/// with tactile horizontal swipe, animated indicator pills, score, genres,
+/// hook, and instant Read / Bookmark actions.
+class AuraHeroSpotlight extends StatefulWidget {
   const AuraHeroSpotlight({
     super.key,
-    required this.item,
-    required this.inList,
-    required this.onRead,
-    required this.onToggleList,
+    MediaItem? item,
+    List<MediaItem>? items,
+    bool inList = false,
+    bool Function(MediaItem item)? isItemInList,
+    VoidCallback? onRead,
+    void Function(MediaItem item)? onReadItem,
+    VoidCallback? onToggleList,
+    void Function(MediaItem item)? onToggleItem,
     this.synopsis,
-  });
+    this.synopsisFor,
+    this.loadSynopsis,
+    this.autoPlayInterval = const Duration(seconds: 5),
+  }) : assert(item != null || (items != null && items.length > 0)),
+       _singleItem = item,
+       _items = items,
+       _inList = inList,
+       _isItemInList = isItemInList,
+       _onRead = onRead,
+       _onReadItem = onReadItem,
+       _onToggleList = onToggleList,
+       _onToggleItem = onToggleItem;
 
-  final MediaItem item;
-  final bool inList;
-  final VoidCallback onRead;
-  final VoidCallback onToggleList;
+  static const int maxSpotlights = 10;
+
+  final MediaItem? _singleItem;
+  final List<MediaItem>? _items;
+  final bool _inList;
+  final bool Function(MediaItem item)? _isItemInList;
+  final VoidCallback? _onRead;
+  final void Function(MediaItem item)? _onReadItem;
+  final VoidCallback? _onToggleList;
+  final void Function(MediaItem item)? _onToggleItem;
   final String? synopsis;
+  final String? Function(MediaItem item)? synopsisFor;
+  final Future<String?> Function(MediaItem item)? loadSynopsis;
+  final Duration autoPlayInterval;
+
+  List<MediaItem> get resolvedItems {
+    final list = _items ?? [_singleItem!];
+    if (list.length <= maxSpotlights) return list;
+    return list.take(maxSpotlights).toList(growable: false);
+  }
+
+  @override
+  State<AuraHeroSpotlight> createState() => _AuraHeroSpotlightState();
+}
+
+class _AuraHeroSpotlightState extends State<AuraHeroSpotlight> {
+  static const int _virtualBase = 100000;
+
+  late PageController _pc;
+  late List<MediaItem> _pages;
+  int _index = 0;
+  int _pageViewRevision = 0;
+  Timer? _timer;
+  final Map<String, Future<String?>> _synopsisFutures = {};
+
+  int get _count => _pages.length;
+
+  int get _realIndex => _count == 0 ? 0 : _index % _count;
+
+  int get _startIndex =>
+      _count == 0 ? 0 : _virtualBase - (_virtualBase % _count);
+
+  static String _itemKey(MediaItem m) => '${m.sourceId}:${m.id}';
+
+  static bool _sameItems(List<MediaItem> a, List<MediaItem> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].sourceId != b[i].sourceId) return false;
+    }
+    return true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = widget.resolvedItems;
+    _index = _count > 1 ? _startIndex : 0;
+    _pc = PageController(initialPage: _index);
+    _startTimer();
+  }
+
+  @override
+  void didUpdateWidget(AuraHeroSpotlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.resolvedItems;
+    if (!_sameItems(_pages, next)) {
+      final oldPc = _pc;
+      _pages = next;
+      _index = _count > 1 ? _startIndex : 0;
+      _synopsisFutures.clear();
+      _pageViewRevision++;
+      _pc = PageController(initialPage: _index);
+      WidgetsBinding.instance.addPostFrameCallback((_) => oldPc.dispose());
+      _startTimer();
+    } else if (oldWidget.autoPlayInterval != widget.autoPlayInterval) {
+      _startTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pc.dispose();
+    super.dispose();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (_count > 1 && widget.autoPlayInterval > Duration.zero) {
+      _timer = Timer.periodic(widget.autoPlayInterval, (_) => _advance());
+    }
+  }
+
+  void _advance() {
+    if (!mounted || !_pc.hasClients || _count <= 1) return;
+    _pc.nextPage(
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _jumpToSlot(int slot) {
+    if (!_pc.hasClients || _count <= 1) return;
+    final currentSlot = _realIndex;
+    if (slot == currentSlot) return;
+    final delta = slot - currentSlot;
+    final target = _index + delta;
+    _pc.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+    _startTimer();
+  }
+
+  Future<String?>? _futureFor(MediaItem item) {
+    final loader = widget.loadSynopsis;
+    if (loader == null) return null;
+    final existing = widget.synopsisFor?.call(item);
+    if (existing != null && existing.trim().isNotEmpty) return null;
+    return _synopsisFutures.putIfAbsent(_itemKey(item), () => loader(item));
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_count == 0) return const SizedBox.shrink();
+
+    if (_count == 1) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _buildCard(context, _pages.first, 0),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 230,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollStartNotification && n.dragDetails != null) {
+                _timer?.cancel();
+              } else if (n is ScrollEndNotification) {
+                _startTimer();
+              }
+              return true;
+            },
+            child: PageView.builder(
+              key: ValueKey(_pageViewRevision),
+              controller: _pc,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (context, i) {
+                final slot = i % _count;
+                final item = _pages[slot];
+                return AnimatedBuilder(
+                  animation: _pc,
+                  builder: (context, child) {
+                    var off = 0.0;
+                    if (_pc.hasClients && _pc.position.haveDimensions) {
+                      off = (_pc.page ?? _index.toDouble()) - i;
+                    }
+                    final dist = off.abs().clamp(0.0, 1.0);
+                    final scale = (1.0 - dist * 0.04).clamp(0.96, 1.0);
+                    final opacity = (1.0 - dist * 0.22).clamp(0.78, 1.0);
+                    return Transform.scale(
+                      scale: scale,
+                      child: Opacity(opacity: opacity, child: child),
+                    );
+                  },
+                  child: _buildCard(context, item, slot),
+                );
+              },
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < _count; i++)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _jumpToSlot(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 3,
+                      vertical: 4,
+                    ),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      width: i == _realIndex ? 22 : 6,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: i == _realIndex
+                            ? AuraTokens.amber
+                            : Colors.white.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 8),
+              Text(
+                '${_realIndex + 1}/$_count',
+                style: AuraTokens.tabular(10.5, AuraTokens.textTertiary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCard(BuildContext context, MediaItem item, int slot) {
     final narrow = MediaQuery.sizeOf(context).width < 360;
     final score = item.score != null
         ? (item.score! / 10.0).toStringAsFixed(1)
@@ -558,16 +784,43 @@ class AuraHeroSpotlight extends StatelessWidget {
     final genres = item.genres.isNotEmpty
         ? item.genres.take(2).join(' · ')
         : 'Featured Novel';
-    final hook = (synopsis != null && synopsis!.trim().isNotEmpty)
-        ? synopsis!
-        : item.sourceId == 'aura_demo'
-        ? AuraShowcaseData.synopsisFor(item.id)
-        : 'Tap to explore chapters, bookmark progress, or launch studio audiobook narration.';
+    final inList = widget._isItemInList?.call(item) ?? widget._inList;
+    void onRead() => (widget._onReadItem ?? (_) => widget._onRead?.call())(item);
+    void onToggleList() =>
+        (widget._onToggleItem ?? (_) => widget._onToggleList?.call())(item);
+
+    final syncSynopsis = widget.synopsisFor?.call(item) ?? widget.synopsis;
+    final asyncFuture = _futureFor(item);
+
+    Widget buildHook(String? resolvedSynopsis) {
+      final candidate = (resolvedSynopsis != null &&
+              resolvedSynopsis.trim().isNotEmpty)
+          ? resolvedSynopsis
+          : (syncSynopsis != null && syncSynopsis.trim().isNotEmpty)
+          ? syncSynopsis
+          : null;
+      final hook = candidate ??
+          (item.sourceId == 'aura_demo'
+              ? AuraShowcaseData.synopsisFor(item.id)
+              : 'Tap to explore chapters, bookmark progress, or launch studio audiobook narration.');
+      return Text(
+        hook,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AuraTokens.label(
+          12,
+          AuraTokens.textSecondary,
+        ).copyWith(
+          fontWeight: FontWeight.w400,
+          height: 1.32,
+        ),
+      );
+    }
 
     return GestureDetector(
       onTap: onRead,
       child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 2, 16, 18),
+        margin: const EdgeInsets.fromLTRB(16, 2, 16, 14),
         height: 214,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
@@ -575,8 +828,8 @@ class AuraHeroSpotlight extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.45),
-              blurRadius: 24,
-              offset: const Offset(0, 12),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
@@ -640,7 +893,7 @@ class AuraHeroSpotlight extends StatelessWidget {
                                       const SizedBox(width: 4),
                                       Flexible(
                                         child: Text(
-                                          '#1 SPOTLIGHT',
+                                          '#${slot + 1} SPOTLIGHT',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: AuraTokens.label(
@@ -691,18 +944,13 @@ class AuraHeroSpotlight extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           Expanded(
-                            child: Text(
-                              hook,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AuraTokens.label(
-                                12,
-                                AuraTokens.textSecondary,
-                              ).copyWith(
-                                fontWeight: FontWeight.w400,
-                                height: 1.32,
-                              ),
-                            ),
+                            child: asyncFuture != null
+                                ? FutureBuilder<String?>(
+                                    future: asyncFuture,
+                                    builder: (context, snap) =>
+                                        buildHook(snap.data),
+                                  )
+                                : buildHook(null),
                           ),
                           Row(
                             children: [

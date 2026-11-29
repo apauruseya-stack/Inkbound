@@ -376,7 +376,19 @@ void main() {
         const Rect.fromLTRB(110, 40, 110, 40),
       ]);
       expect(rects, hasLength(1));
-      expect(rects.single, const Rect.fromLTRB(4, 17, 116, 43));
+      expect(
+        rects.single,
+        const Rect.fromLTRB(
+          10 - TtsHighlightText.padHorizontal,
+          20 - TtsHighlightText.padVertical,
+          110 + TtsHighlightText.padHorizontal,
+          40 + TtsHighlightText.padVertical,
+        ),
+      );
+    });
+
+    test('uses crisp square corners with zero side rounding', () {
+      expect(TtsHighlightText.cornerRadius, 0);
     });
 
     test('is empty for no boxes', () {
