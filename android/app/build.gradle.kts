@@ -150,6 +150,10 @@ android {
                 keyPassword = keystoreProperties["keyPassword"] as String
                 storeFile = (keystoreProperties["storeFile"] as String?)?.let { file(it) }
                 storePassword = keystoreProperties["storePassword"] as String
+                // keytool on JDK 17+ writes PKCS12 by default. Without this,
+                // AGP treats the store as JKS and fails with a padded-block
+                // decryption error even though the password is correct.
+                storeType = "PKCS12"
             }
         }
     }

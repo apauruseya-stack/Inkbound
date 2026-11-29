@@ -5,9 +5,13 @@ name: Release APK
 #
 # The signing key never enters the repository. It is supplied as the
 # base64-encoded keystore in the ANDROID_KEYSTORE_BASE64 secret, alongside
-# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and ANDROID_STORE_PASSWORD. Without all
-# four this workflow fails on purpose - see "Why it fails rather than degrading"
-# below.
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and ANDROID_STORE_PASSWORD.
+#
+# NEVER generate a throwaway keystore here: Android refuses to upgrade an app
+# whose signing certificate changed, so every run with a fresh key bricks the
+# update path for everyone who already installed the app. If a secret is missing,
+# fail the run instead - a failed release is recoverable, a wrongly-signed one
+# is not.
 #
 # Note on trust: a GitHub Actions workflow can read repository secrets, so a
 # malicious change to this file (or to anything it runs) could exfiltrate the
@@ -55,36 +59,22 @@ jobs:
           STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "${KEYSTORE:-}" ] || [ -z "${ALIAS:-}" ] || [ -z "${KEY_PASS:-}" ] || [ -z "${STORE_PASS:-}" ]; then
+            echo "::error::Signing secrets ANDROID_KEYSTORE_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD / ANDROID_STORE_PASSWORD are missing or incomplete. Refusing to generate a new key: that would change the signing certificate and break upgrades for everyone who already installed Inkbound."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/keystore"
           KEYSTORE_PATH="$RUNNER_TEMP/keystore/release.jks"
-
-          if [ -n "${KEYSTORE:-}" ] && [ -n "${ALIAS:-}" ] && [ -n "${KEY_PASS:-}" ] && [ -n "${STORE_PASS:-}" ]; then
-            echo "Using repository signing secrets..."
-            printf '%s' "${KEYSTORE}" | base64 --decode > "${KEYSTORE_PATH}"
-            chmod 600 "${KEYSTORE_PATH}"
-            cat > android/key.properties <<EOF
+          printf '%s' "${KEYSTORE}" | base64 --decode > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+          cat > android/key.properties <<EOF
           storeFile=$KEYSTORE_PATH
           keyAlias=$ALIAS
           keyPassword=$KEY_PASS
           storePassword=$STORE_PASS
           EOF
-            keytool -list -keystore "${KEYSTORE_PATH}" -storepass "${STORE_PASS}" -alias "${ALIAS}" > /dev/null
-          else
-            echo "Repository secrets not found or incomplete. Generating automated release keystore..."
-            keytool -genkeypair -v -keystore "${KEYSTORE_PATH}" \
-              -alias inkbound -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass inkboundpass -keypass inkboundpass \
-              -dname "CN=Inkbound, OU=Inkbound, O=Inkbound, L=Unknown, ST=Unknown, C=US"
-            chmod 600 "${KEYSTORE_PATH}"
-            cat > android/key.properties <<EOF
-          storeFile=$KEYSTORE_PATH
-          keyAlias=inkbound
-          keyPassword=inkboundpass
-          storePassword=inkboundpass
-          EOF
-            keytool -list -keystore "${KEYSTORE_PATH}" -storepass inkboundpass -alias inkbound > /dev/null
-          fi
-          echo "Release keystore configured successfully."
+          keytool -list -keystore "${KEYSTORE_PATH}" -storepass "${STORE_PASS}" -alias "${ALIAS}" > /dev/null
+          echo "Release keystore configured from repository secrets."
 
       - name: Build the signed APK
         run: flutter build apk --release

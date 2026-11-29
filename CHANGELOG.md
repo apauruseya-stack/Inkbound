@@ -8,6 +8,14 @@ what went wrong.
 Versions are listed oldest first. The release date is the day the signed APK was
 published.
 
+## 4.2.11 - 2026-11-29
+
+### Stable Release Signing
+
+- **Fixes installs over a previous version.** Earlier releases were signed with a freshly generated keystore on every CI run, so Android refused to upgrade them. Releases now use one persistent signing key stored in repository secrets, and the workflow **fails** instead of inventing a new key when those secrets are missing.
+- **Install note:** because the earlier key was discarded after each build, this one update still needs the old version uninstalled first. Back up reading data if you need to keep it. Future releases will install normally over this one.
+- Declare the PKCS12 keystore type explicitly so modern `keytool` keystores sign correctly on CI and locally.
+
 ## 4.2.10 - 2026-11-29
 
 ### Lighter Aura Home, Even Covers & Source Identity
